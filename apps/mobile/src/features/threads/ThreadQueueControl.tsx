@@ -29,7 +29,7 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useAssetUrl } from "../../state/assets";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
-import { serverEnvironment } from "../../state/server";
+import { scheduledTasksAtom } from "../../state/scheduled-tasks";
 import { assetImageSource } from "../../lib/assetImageSource";
 import { beginQueuedRunEdit, useQueuedRunEdit } from "../../state/queued-run-edit";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
@@ -74,9 +74,7 @@ function QueuedRunSender(props: {
     senderThreadId ? scopeThreadRef(props.environmentId, senderThreadId) : null,
   );
   const tasks = useEnvironmentQuery(
-    scheduledTaskId
-      ? serverEnvironment.scheduledTasksLive({ environmentId: props.environmentId, input: {} })
-      : null,
+    scheduledTaskId ? scheduledTasksAtom(props.environmentId) : null,
   );
   const sender =
     attribution === "automation"

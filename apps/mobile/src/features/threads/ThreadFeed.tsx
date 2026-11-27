@@ -248,7 +248,7 @@ import {
 } from "../../state/entities";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useEnvironmentQuery } from "../../state/query";
-import { serverEnvironment } from "../../state/server";
+import { scheduledTasksAtom } from "../../state/scheduled-tasks";
 import { useModelMentions } from "../../state/model-mentions";
 import { composerDocumentAttachmentRecord } from "../../lib/composerContext";
 import * as Option from "effect/Option";
@@ -1431,9 +1431,7 @@ function ThreadAutomationMessageRow(props: {
 }) {
   const navigation = useNavigation();
   const tasks = useEnvironmentQuery(
-    props.scheduledTaskId
-      ? serverEnvironment.scheduledTasksLive({ environmentId: props.environmentId, input: {} })
-      : null,
+    props.scheduledTaskId ? scheduledTasksAtom(props.environmentId) : null,
   );
   const taskTitle = tasks.data?.tasks.find((task) => task.id === props.scheduledTaskId)?.title;
   const summary = taskTitle ?? props.text.trim().split(/\r?\n/, 1)[0] ?? "";

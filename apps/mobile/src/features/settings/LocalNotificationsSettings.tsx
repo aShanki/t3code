@@ -7,9 +7,11 @@ import { Linking } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
+import { localAgentAlertsAvailable } from "../../lib/personalFork";
 import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
 import { supportsAndroidChatPush } from "../agent-awareness/androidNotifications";
 import { rajeshPushStatusAtom, type RajeshPushStatus } from "../assistant-chat/rajesh/rajesh-push";
+import { MutedScheduledTasksSettings } from "./ScheduledTaskNotificationSwitch";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -75,6 +77,9 @@ export function LocalNotificationsSettings() {
             }}
           />
         </SettingsSection>
+        {localAgentAlertsAvailable && loaded && preferences.value.mutedScheduledTasks?.length ? (
+          <MutedScheduledTasksSettings tasks={preferences.value.mutedScheduledTasks} />
+        ) : null}
         {blocked ? (
           <>
             <Text className="text-sm text-foreground-muted">

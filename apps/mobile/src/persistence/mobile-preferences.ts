@@ -7,6 +7,9 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import {
   EnvironmentId,
+  ProjectId,
+  ScheduledTaskId,
+  ThreadId,
   PullRequestInvolvement,
   PullRequestListFilters,
   PullRequestListState,
@@ -103,6 +106,16 @@ const RajeshChat = Schema.Struct({
 export type RajeshChat = typeof RajeshChat.Type;
 const isRajeshChat = Schema.is(RajeshChat);
 
+const MutedScheduledTask = Schema.Struct({
+  environmentId: EnvironmentId,
+  taskId: ScheduledTaskId,
+  projectId: ProjectId,
+  title: Schema.NonEmptyString,
+  threadId: Schema.NullOr(ThreadId),
+});
+export type MutedScheduledTask = typeof MutedScheduledTask.Type;
+const isMutedScheduledTask = Schema.is(MutedScheduledTask);
+
 export interface Preferences {
   readonly navigationTabOrder?: readonly string[];
   readonly hiddenNavigationTabs?: readonly string[];
@@ -139,6 +152,7 @@ export interface Preferences {
   readonly rajeshChat?: RajeshChat | undefined;
   /** Personal forks: alerts raised on this device from its environment connections. */
   readonly localAgentAlertsEnabled?: boolean;
+  readonly mutedScheduledTasks?: readonly MutedScheduledTask[];
   /** Rajesh chat: messages and task updates pushed by the gateway. On unless turned off. */
   readonly rajeshPushEnabled?: boolean;
   readonly modelFavorites?: ReadonlyArray<{
@@ -228,6 +242,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     assistantChat?: AssistantChat;
     rajeshChat?: RajeshChat;
     localAgentAlertsEnabled?: boolean;
+    mutedScheduledTasks?: readonly MutedScheduledTask[];
     rajeshPushEnabled?: boolean;
     modelFavorites?: Preferences["modelFavorites"];
     threadListSettledShelfExpanded?: boolean;
@@ -360,6 +375,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.localAgentAlertsEnabled === "boolean") {
     preferences.localAgentAlertsEnabled = parsed.localAgentAlertsEnabled;
+  }
+  if (Array.isArray(parsed.mutedScheduledTasks)) {
+    preferences.mutedScheduledTasks = parsed.mutedScheduledTasks.filter(isMutedScheduledTask);
   }
   if (typeof parsed.rajeshPushEnabled === "boolean") {
     preferences.rajeshPushEnabled = parsed.rajeshPushEnabled;

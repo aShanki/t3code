@@ -960,6 +960,37 @@ class AgentNotificationsCompletionTest : AgentNotificationsFixture() {
   }
 
   @Test
+  fun withdrawingALocalCompletionKeepsOtherAlertsAndRefreshesTheSummary() {
+    val alerts = listOf(
+      "completed-first" to "First task finished",
+      "completed-last" to "Last task finished",
+      "approval" to "Approval needed",
+    )
+    for ((id, body) in alerts) {
+      AgentNotifications.receiveLocal(
+        context,
+        "t3code-dev",
+        (update(id, false) - "alert_group") + ("alert_body" to body)
+      )
+    }
+
+    AgentNotifications.cancelLocalPosted(context, "completed-first")
+    val summary = manager.activeNotifications.single {
+      it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
+    }
+    assertEquals(
+      setOf("Last task finished", "Approval needed"),
+      summary.notification.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)!!.toSet()
+    )
+    AgentNotifications.cancelLocalPosted(context, "completed-last")
+    assertEquals(
+      "Approval needed",
+      manager.activeNotifications.single { it.tag == "t3-agent-alert" }
+        .notification.extras.getCharSequence(Notification.EXTRA_TEXT)
+    )
+  }
+
+  @Test
   @Config(sdk = [26, 33, 36])
   fun blockedAlertChannelKeepsTheFinishedCard() {
     manager.getNotificationChannel("agent-alerts").importance = NotificationManager.IMPORTANCE_NONE

@@ -4,10 +4,11 @@ import { subagentAwaitsApproval, type AgentAwarenessPhase } from "@t3tools/share
 import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Notifications from "expo-notifications";
-import { AppState, Platform } from "react-native";
+import { AppState } from "react-native";
 
 import { environmentCatalog } from "../../connection/catalog";
-import { isPersonalFork } from "../../lib/personalFork";
+import { localAgentAlertsAvailable } from "../../lib/personalFork";
+import type { MutedScheduledTask } from "../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { threadEnvironment } from "../../state/threads";
@@ -17,13 +18,16 @@ import {
   receiveLocalAndroidAgentAlert,
   receiveLocalAndroidAgentAlertLater,
   setAndroidBackgroundConnection,
+  withdrawLocalAndroidAgentAlert,
 } from "./androidNotifications";
 import {
   COMPLETION_CONFIRM_MS,
+  createLocalCompletionTracker,
   DEFAULT_LOCAL_ALERT_PREFERENCES,
   localAgentRows,
   localAlertPayload,
   localAlertRows,
+  mutedScheduledTaskKeys,
   type LocalAgentRow,
 } from "./localAgentAlerts";
 
@@ -38,6 +42,7 @@ const RAJESH_ACCOUNT_WAIT_MS = 45_000;
 
 interface LocalAlertInputs {
   readonly enabled: boolean;
+  readonly mutedScheduledTasks: readonly MutedScheduledTask[];
   readonly snapshots: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly snapshot: OrchestrationV2ShellSnapshot | null;
@@ -47,10 +52,13 @@ interface LocalAlertInputs {
 const localAlertInputsAtom = Atom.make((get): LocalAlertInputs => {
   const preferences = get(mobilePreferencesAtom);
   const enabled =
-    !AsyncResult.isSuccess(preferences) || preferences.value.localAgentAlertsEnabled !== false;
+    AsyncResult.isSuccess(preferences) && preferences.value.localAgentAlertsEnabled !== false;
   const catalog = get(environmentCatalog.catalogValueAtom);
   return {
     enabled,
+    mutedScheduledTasks: AsyncResult.isSuccess(preferences)
+      ? (preferences.value.mutedScheduledTasks ?? [])
+      : [],
     snapshots: Array.from(enabledEnvironmentIds(catalog), (environmentId) => ({
       environmentId,
       snapshot: get(threadEnvironment.snapshotAtom(environmentId)),
@@ -78,61 +86,73 @@ function childApprovals(snapshot: OrchestrationV2ShellSnapshot): ReadonlyMap<str
  * as Android requires.
  */
 export function installLocalAgentAlerts(): () => void {
-  if (Platform.OS !== "android" || !isPersonalFork) return () => {};
+  if (!localAgentAlertsAvailable) return () => {};
 
   // Per environment: absent until its first snapshot, which is a replay and never alerts.
   const previous = new Map<EnvironmentId, ReadonlyMap<string, AgentAwarenessPhase>>();
-  // Alerts waiting natively, by card, with the phase each reports.
   const held = new Map<string, AgentAwarenessPhase>();
+  const completions = createLocalCompletionTracker();
   let enabled = true;
   let environmentCount = 0;
   let permissionRequested = false;
 
   const observe = (
-    observations: ReadonlyArray<{ environmentId: EnvironmentId; rows: readonly LocalAgentRow[] }>,
+    observations: ReadonlyMap<EnvironmentId, ReadonlyMap<string, LocalAgentRow>>,
   ) => {
     const nowMs = Date.now();
     const rajeshWaitMs =
       appAtomRegistry.get(rajeshPushStatusAtom) === "on" ? RAJESH_ACCOUNT_WAIT_MS : 0;
-    const alert = (row: LocalAgentRow, delayMs: number) => {
-      const payload = localAlertPayload({
-        row,
-        deviceId: LOCAL_DEVICE_ID,
-        userId: LOCAL_USER_ID,
-        nowMs: nowMs + delayMs,
-      });
-      if (payload === null) return;
-      if (delayMs === 0) {
-        receiveLocalAndroidAgentAlert(payload);
-        return;
-      }
-      held.set(row.slot, row.phase);
-      receiveLocalAndroidAgentAlertLater(payload, delayMs, row.slot);
-    };
-    for (const { environmentId, rows } of observations) {
-      const decision = localAlertRows({
-        previous: previous.get(environmentId) ?? null,
-        next: rows,
-        preferences: DEFAULT_LOCAL_ALERT_PREFERENCES,
-        nowMs,
-      });
-      previous.set(environmentId, new Map(rows.map((row) => [row.key, row.phase])));
-      if (!enabled) continue;
-      for (const row of decision.rows) {
-        alert(row, row.phase === "waiting_for_approval" ? 0 : rajeshWaitMs);
-      }
-      for (const row of decision.completions) {
-        alert(row, Math.max(COMPLETION_CONFIRM_MS, rajeshWaitMs));
-      }
-    }
-    // A run can end moments before its continuation; drop a held alert once its thread moves on.
     const phases = new Map(
-      observations.flatMap(({ rows }) => rows.map((row) => [row.slot, row.phase] as const)),
+      Array.from(observations.values()).flatMap((rows) =>
+        Array.from(rows, ([slot, row]) => [slot, row.phase] as const),
+      ),
     );
     for (const [slot, phase] of held) {
       if (phases.get(slot) !== phase) {
         held.delete(slot);
         cancelLocalAndroidAgentAlert(slot);
+      }
+    }
+    for (const { slot, postedAlertId } of completions.observe(observations, nowMs)) {
+      cancelLocalAndroidAgentAlert(slot);
+      if (postedAlertId !== null) withdrawLocalAndroidAgentAlert(postedAlertId);
+    }
+
+    const alert = (environmentId: EnvironmentId, row: LocalAgentRow, delayMs: number) => {
+      const postAtMs = nowMs + delayMs;
+      const payload = localAlertPayload({
+        row,
+        deviceId: LOCAL_DEVICE_ID,
+        userId: LOCAL_USER_ID,
+        nowMs: postAtMs,
+      });
+      if (!payload?.alert_id) return;
+      if (delayMs === 0) {
+        receiveLocalAndroidAgentAlert(payload);
+        return;
+      }
+      if (row.phase === "completed") {
+        completions.track(row.slot, { environmentId, alertId: payload.alert_id, postAtMs });
+      } else {
+        held.set(row.slot, row.phase);
+      }
+      receiveLocalAndroidAgentAlertLater(payload, delayMs, row.slot);
+    };
+
+    for (const [environmentId, rows] of observations) {
+      const decision = localAlertRows({
+        previous: previous.get(environmentId) ?? null,
+        next: rows.values(),
+        preferences: DEFAULT_LOCAL_ALERT_PREFERENCES,
+        nowMs,
+      });
+      previous.set(environmentId, new Map(Array.from(rows.values(), (row) => [row.key, row.phase])));
+      if (!enabled) continue;
+      for (const row of decision.rows) {
+        alert(environmentId, row, row.phase === "waiting_for_approval" ? 0 : rajeshWaitMs);
+      }
+      for (const row of decision.completions) {
+        alert(environmentId, row, Math.max(COMPLETION_CONFIRM_MS, rajeshWaitMs));
       }
     }
   };
@@ -163,21 +183,19 @@ export function installLocalAgentAlerts(): () => void {
     (inputs) => {
       enabled = inputs.enabled;
       environmentCount = inputs.snapshots.length;
-      const observations = inputs.snapshots.flatMap(({ environmentId, snapshot }) =>
-        snapshot === null
-          ? []
-          : [
-              {
-                environmentId,
-                rows: localAgentRows({
-                  environmentId,
-                  threads: snapshot.threads,
-                  projects: snapshot.projects,
-                  childApprovals: childApprovals(snapshot),
-                }),
-              },
-            ],
-      );
+      const mutedTaskKeys = mutedScheduledTaskKeys(inputs.mutedScheduledTasks);
+      const observations = new Map<EnvironmentId, ReadonlyMap<string, LocalAgentRow>>();
+      for (const { environmentId, snapshot } of inputs.snapshots) {
+        if (snapshot === null) continue;
+        const rows = localAgentRows({
+          environmentId,
+          threads: snapshot.threads,
+          projects: snapshot.projects,
+          childApprovals: childApprovals(snapshot),
+          mutedTaskKeys,
+        });
+        observations.set(environmentId, new Map(rows.map((row) => [row.slot, row])));
+      }
       for (const environmentId of previous.keys()) {
         if (!inputs.snapshots.some((entry) => entry.environmentId === environmentId)) {
           previous.delete(environmentId);
@@ -194,6 +212,7 @@ export function installLocalAgentAlerts(): () => void {
     stopInputs();
     appState.remove();
     for (const slot of held.keys()) cancelLocalAndroidAgentAlert(slot);
+    for (const slot of completions.slots()) cancelLocalAndroidAgentAlert(slot);
     setAndroidBackgroundConnection(false, "");
   };
 }

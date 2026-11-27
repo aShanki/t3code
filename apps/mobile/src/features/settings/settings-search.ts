@@ -13,7 +13,13 @@ const SETTINGS_SEARCH_TERMS = {
     "remote",
     "tailscale",
   ],
-  SettingsNotifications: ["push", "alerts", "live activity", "agent activity"],
+  SettingsNotifications: [
+    "push",
+    "alerts",
+    "live activity",
+    "agent activity",
+    "muted scheduled tasks",
+  ],
   SettingsAppearance: [
     "theme",
     "dark mode",
@@ -49,7 +55,14 @@ const SETTINGS_SEARCH_TERMS = {
     "microphone order",
     "bluetooth",
   ],
-  SettingsScheduledTasks: ["automations", "schedule", "cron", "recurring", "webhook"],
+  SettingsScheduledTasks: [
+    "automations",
+    "schedule",
+    "cron",
+    "recurring",
+    "webhook",
+    "notify when done",
+  ],
   SettingsProjectOverview: ["project", "overview", "checkouts", "delete project"],
   SettingsOrganization: [
     "project grouping",

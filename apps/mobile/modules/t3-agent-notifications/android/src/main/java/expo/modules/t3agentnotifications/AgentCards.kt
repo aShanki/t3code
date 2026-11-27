@@ -34,6 +34,7 @@ internal object AgentCards {
   private const val QUIET_CHANNEL = "quiet-updates"
   private const val TASK_SLOT = "task:"
   internal const val INBOX_PATH = "/chat?inbox="
+  private const val EXTRA_ALERT_ID = "t3.card.alert_id"
   private const val EXTRA_STATE = "t3.card.state"
   private const val EXTRA_POSTED = "t3.card.posted"
   private const val EXTRA_PATH = "t3.card.path"
@@ -67,6 +68,7 @@ internal object AgentCards {
     val inbox = data["alert_inbox"]?.takeIf { it.isNotBlank() }
     val path = if (inbox != null) "$INBOX_PATH${Uri.encode(inbox)}" else data["alert_path"]
     val extras = Bundle().apply {
+      putString(EXTRA_ALERT_ID, data["alert_id"])
       putString(EXTRA_STATE, state)
       putLong(EXTRA_POSTED, now)
       putString(EXTRA_PATH, path)
@@ -127,6 +129,16 @@ internal object AgentCards {
           it.notification.extras.getString(EXTRA_THREAD) == path
         )
     }.forEach { manager.cancel(TAG, it.id) }
+  }
+
+  @Synchronized
+  fun cancelLocalPosted(context: Context, alertId: String) {
+    val manager = manager(context)
+    val card = manager.activeNotifications.firstOrNull {
+      it.tag == TAG && it.notification.extras.getBoolean(EXTRA_GENERIC) &&
+        it.notification.extras.getString(EXTRA_ALERT_ID) == alertId
+    } ?: return
+    manager.cancel(TAG, card.id)
   }
 
   /** The card in `slot` has nothing left to say, such as an attention item now closed. */

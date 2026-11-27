@@ -11,8 +11,10 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
@@ -52,6 +54,7 @@ object AgentNotifications {
   private const val CHAT_PATH = "/chat"
   private const val ACTIVITY_TAG = "t3-agent-activity"
   private const val ALERT_TAG = "t3-agent-alert"
+  private const val ALERT_ID_EXTRA = "t3AlertId"
   private const val ACTIVITY_ID = 73001
   private const val MAX_MESSAGE_AGE_MS = 10 * 60 * 1000L
   private const val RUNNING_LIFETIME_MS = 2 * 60 * 60 * 1000L
@@ -112,12 +115,24 @@ object AgentNotifications {
   }
 
   @Synchronized
-  fun receiveLater(context: Context, scheme: String, data: Map<String, String>, delayMs: Long, key: String) {
+  fun receiveLater(
+    context: Context,
+    scheme: String,
+    data: Map<String, String>,
+    delayMs: Long,
+    key: String
+  ) {
     cancelLater(key)
     val app = context.applicationContext
-    val post = Runnable {
-      synchronized(this) { pendingLocal.remove(key) }
-      receiveLocal(app, scheme, data)
+    val post = object : Runnable {
+      override fun run() {
+        synchronized(this@AgentNotifications) {
+          if (pendingLocal[key] === this) {
+            pendingLocal.remove(key)
+            receiveLocal(app, scheme, data)
+          }
+        }
+      }
     }
     pendingLocal[key] = post
     delayed.postDelayed(post, delayMs)
@@ -126,6 +141,28 @@ object AgentNotifications {
   @Synchronized
   fun cancelLater(key: String) {
     pendingLocal.remove(key)?.let { delayed.removeCallbacks(it) }
+  }
+
+  @Synchronized
+  fun cancelLocalPosted(context: Context, alertId: String) {
+    AgentCards.cancelLocalPosted(context, alertId)
+    val manager = manager(context)
+    val id = alertId.hashCode()
+    val active = manager.activeNotifications
+    val alert = active.firstOrNull { it.tag == ALERT_TAG && it.id == id }
+    if (alert != null && alert.notification.extras.getString(ALERT_ID_EXTRA) != alertId) return
+    manager.cancel(ALERT_TAG, id)
+    val group = alert?.notification?.group ?: return
+    val summaryTag = "$ALERT_TAG-summary:$group"
+    val remaining = active.filter {
+      it.tag == ALERT_TAG && it.id != id && it.notification.group == group
+    }
+    // Android can cancel a summary's children with it.
+    if (remaining.isEmpty()) {
+      manager.cancel(summaryTag, 0)
+    } else if (remaining.size > 1 || active.any { it.tag == summaryTag }) {
+      postAlertSummary(context, group, ALERT_CHANNEL, remaining)
+    }
   }
 
   /**
@@ -268,29 +305,38 @@ object AgentNotifications {
       .setStyle(NotificationCompat.BigTextStyle().bigText(body))
       .setAutoCancel(true)
       .setGroup(group)
+      .addExtras(Bundle().apply { putString(ALERT_ID_EXTRA, alertId) })
       .setContentIntent(contentIntent(context, scheme, data["alert_path"], id))
       .build()
     manager(context).notify(ALERT_TAG, id, notification)
     val children = manager(context).activeNotifications.filter {
       it.tag == ALERT_TAG && it.notification.group == group
     }
-    if (children.size > 1) {
-      val style = NotificationCompat.InboxStyle()
-      children.forEach {
-        style.addLine(it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT))
-      }
-      val summary = base(context, channel)
-        .setContentTitle(title)
-        .setContentText(body)
-        .setStyle(style)
-        .setGroup(group)
-        .setGroupSummary(true)
-        .setSilent(true)
-        .setAutoCancel(true)
-        .setContentIntent(contentIntent(context, scheme, data["alert_path"], 0))
-        .build()
-      manager(context).notify("$ALERT_TAG-summary:$group", 0, summary)
+    if (children.size > 1) postAlertSummary(context, group, channel, children)
+  }
+
+  private fun postAlertSummary(
+    context: Context,
+    group: String,
+    channel: String,
+    children: List<StatusBarNotification>
+  ) {
+    val latest = children.maxByOrNull { it.postTime }?.notification ?: return
+    val style = NotificationCompat.InboxStyle()
+    children.forEach {
+      style.addLine(it.notification.extras.getCharSequence(Notification.EXTRA_TEXT))
     }
+    val summary = base(context, channel)
+      .setContentTitle(latest.extras.getCharSequence(Notification.EXTRA_TITLE))
+      .setContentText(latest.extras.getCharSequence(Notification.EXTRA_TEXT))
+      .setStyle(style)
+      .setGroup(group)
+      .setGroupSummary(true)
+      .setSilent(true)
+      .setAutoCancel(true)
+      .setContentIntent(latest.contentIntent)
+      .build()
+    manager(context).notify("$ALERT_TAG-summary:$group", 0, summary)
   }
 
   /**

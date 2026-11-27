@@ -6,6 +6,8 @@ import type {
 import { projectThreadAwarenessV2, type AgentAwarenessPhase } from "@t3tools/shared/agentAwareness";
 import * as DateTime from "effect/DateTime";
 
+import type { MutedScheduledTask } from "../../persistence/mobile-preferences";
+
 /**
  * Local alerts for builds that cannot receive relay pushes. They apply the relay's own rules
  * (infra/relay/src/agentActivity/agentActivityAlerts.ts) for when to alert to the shells this
@@ -16,6 +18,7 @@ export interface LocalAgentRow {
   /** The card of this thread, the same one the fork's server names in its pushes. */
   readonly slot: string;
   readonly phase: AgentAwarenessPhase;
+  readonly completionMuted: boolean;
   readonly status: string;
   readonly threadTitle: string;
   readonly projectTitle: string;
@@ -41,12 +44,22 @@ export const DEFAULT_LOCAL_ALERT_PREFERENCES: LocalAgentAlertPreferences = {
 export const COMPLETION_CONFIRM_MS = 5_000;
 const TERMINAL_FRESHNESS_MS = 2 * 60 * 1_000;
 
+export function mutedScheduledTaskKeys(tasks: readonly MutedScheduledTask[]): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const { environmentId, threadId, projectId, title } of tasks) {
+    if (threadId !== null) keys.add(JSON.stringify([environmentId, threadId]));
+    keys.add(JSON.stringify([environmentId, projectId, title]));
+  }
+  return keys;
+}
+
 export function localAgentRows(input: {
   readonly environmentId: EnvironmentId;
   readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
   readonly projects: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
   /** Top-level threads whose subagent waits on an approval, with the child's update time. */
   readonly childApprovals?: ReadonlyMap<string, string>;
+  readonly mutedTaskKeys?: ReadonlySet<string>;
 }): ReadonlyArray<LocalAgentRow> {
   const projects = new Map(input.projects.map((project) => [project.id, project]));
   const rows: LocalAgentRow[] = [];
@@ -68,10 +81,19 @@ export function localAgentRows(input: {
             },
     });
     if (state === null || state.phase === "stale") continue;
+    const key = JSON.stringify([input.environmentId, thread.id]);
     rows.push({
-      key: JSON.stringify([input.environmentId, thread.id]),
+      key,
       slot: `task:${input.environmentId}/${thread.id}`,
       phase: state.phase,
+      completionMuted:
+        state.phase === "completed" &&
+        input.mutedTaskKeys !== undefined &&
+        input.mutedTaskKeys.size > 0 &&
+        (input.mutedTaskKeys.has(key) ||
+          input.mutedTaskKeys.has(
+            JSON.stringify([input.environmentId, thread.projectId, thread.title]),
+          )),
       status: state.headline,
       threadTitle: state.threadTitle,
       projectTitle: state.projectTitle,
@@ -111,7 +133,7 @@ export interface LocalAlertDecision {
 /** Rows to alert for between two observations. A missing baseline is a replay, so it never alerts. */
 export function localAlertRows(input: {
   readonly previous: ReadonlyMap<string, AgentAwarenessPhase> | null;
-  readonly next: ReadonlyArray<LocalAgentRow>;
+  readonly next: Iterable<LocalAgentRow>;
   readonly preferences: LocalAgentAlertPreferences;
   readonly nowMs: number;
 }): LocalAlertDecision {
@@ -119,7 +141,11 @@ export function localAlertRows(input: {
   const rows: LocalAgentRow[] = [];
   const completions: LocalAgentRow[] = [];
   for (const row of input.next) {
-    if (!allowed(input.preferences, row.phase)) continue;
+    if (
+      !allowed(input.preferences, row.phase) ||
+      (row.phase === "completed" && row.completionMuted)
+    )
+      continue;
     const before = input.previous.get(row.key);
     if (isAttention(row.phase)) {
       if (before === undefined || !isAttention(before)) rows.push(row);
@@ -151,6 +177,49 @@ const CARD_TEXT: Partial<
   completed: { state: "done", label: "Done", body: "The run finished." },
   failed: { state: "failed", label: "Failed", body: "The run failed." },
 };
+
+interface TrackedCompletion {
+  readonly environmentId: EnvironmentId;
+  readonly alertId: string;
+  readonly postAtMs: number;
+}
+
+type LocalAlertObservations = ReadonlyMap<EnvironmentId, ReadonlyMap<string, LocalAgentRow>>;
+const MAX_TRACKED_POSTED_COMPLETIONS = 64;
+
+export function createLocalCompletionTracker() {
+  const tracked = new Map<string, TrackedCompletion>();
+  return {
+    track(slot: string, completion: TrackedCompletion) {
+      tracked.delete(slot);
+      tracked.set(slot, completion);
+    },
+    slots: () => tracked.keys(),
+    observe(observations: LocalAlertObservations, nowMs: number) {
+      const cancellations: Array<{ slot: string; postedAlertId: string | null }> = [];
+      const postedSlots: string[] = [];
+      for (const [slot, completion] of tracked) {
+        const rows = observations.get(completion.environmentId);
+        const row = rows?.get(slot);
+        const held = nowMs < completion.postAtMs;
+        if ((!rows && !held) || (row?.phase === "completed" && !row.completionMuted)) {
+          if (!held) postedSlots.push(slot);
+          continue;
+        }
+        tracked.delete(slot);
+        cancellations.push({
+          slot,
+          postedAlertId:
+            rows && (row === undefined || !isAttention(row.phase)) ? completion.alertId : null,
+        });
+      }
+      for (const slot of postedSlots.slice(0, -MAX_TRACKED_POSTED_COMPLETIONS)) {
+        tracked.delete(slot);
+      }
+      return cancellations;
+    },
+  };
+}
 
 /** A relay-shaped FCM data payload for the native renderer, which dedupes by `alert_id`. */
 export function localAlertPayload(input: {

@@ -50,6 +50,10 @@ class T3AgentNotificationsModule : Module() {
       AgentNotifications.cancelLater(key)
     }
 
+    Function("cancelLocalPosted") { alertId: String ->
+      appContext.reactContext?.let { AgentNotifications.cancelLocalPosted(it, alertId) }
+    }
+
     Function("setBackgroundConnection") { enabled: Boolean, text: String ->
       appContext.reactContext?.let {
         if (enabled) AgentConnectionService.start(it, text) else AgentConnectionService.stop(it)

@@ -14,6 +14,7 @@ interface AndroidAgentNotifications {
     key: string,
   ): void;
   cancelLocalLater?(key: string): void;
+  cancelLocalPosted?(alertId: string): void;
   setBackgroundConnection?(enabled: boolean, text: string): void;
   setChatPush?(scheme: string | null): void;
   setChatOnScreen?(visible: boolean): void;
@@ -70,6 +71,10 @@ export function receiveLocalAndroidAgentAlertLater(
 
 export function cancelLocalAndroidAgentAlert(key: string): void {
   native?.cancelLocalLater?.(key);
+}
+
+export function withdrawLocalAndroidAgentAlert(alertId: string): void {
+  native?.cancelLocalPosted?.(alertId);
 }
 
 export function setAndroidBackgroundConnection(enabled: boolean, text: string): void {
