@@ -6,6 +6,7 @@ import android.os.Build
 import android.provider.Settings
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.modules.ModuleDefinitionBuilder
 
 class T3AgentNotificationsModule : Module() {
   override fun definition() = ModuleDefinition {
@@ -30,6 +31,28 @@ class T3AgentNotificationsModule : Module() {
       appContext.reactContext?.let { AgentNotifications.showcase(it, scheme, data) }
     }
 
+    defineLocalNotificationFunctions()
+
+    Function("openLiveUpdateSettings") {
+      val context = appContext.reactContext
+      if (context == null || Build.VERSION.SDK_INT < 36) {
+        false
+      } else {
+        try {
+          context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+              .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+              .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          )
+          true
+        } catch (_: ActivityNotFoundException) {
+          false
+        }
+      }
+    }
+  }
+
+  private fun ModuleDefinitionBuilder.defineLocalNotificationFunctions() {
     // Local alerts render through the same path as relay pushes.
     Function("receiveLocal") { scheme: String, data: Map<String, String> ->
       appContext.reactContext?.let { AgentNotifications.receiveLocal(it, scheme, data) }
@@ -76,24 +99,6 @@ class T3AgentNotificationsModule : Module() {
 
     Function("cancelCard") { slot: String ->
       appContext.reactContext?.let { AgentNotifications.cancelCard(it, slot) }
-    }
-
-    Function("openLiveUpdateSettings") {
-      val context = appContext.reactContext
-      if (context == null || Build.VERSION.SDK_INT < 36) {
-        false
-      } else {
-        try {
-          context.startActivity(
-            Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
-              .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-              .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-          )
-          true
-        } catch (_: ActivityNotFoundException) {
-          false
-        }
-      }
     }
   }
 }

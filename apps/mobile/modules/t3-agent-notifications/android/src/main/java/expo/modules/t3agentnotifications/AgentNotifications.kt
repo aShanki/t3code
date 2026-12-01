@@ -21,6 +21,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.google.firebase.messaging.RemoteMessage
 import expo.modules.notifications.service.ExpoFirebaseMessagingService
+import java.security.MessageDigest
 
 class AgentMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
@@ -111,7 +112,12 @@ object AgentNotifications {
   fun receiveLocal(context: Context, scheme: String, data: Map<String, String>) {
     if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
     channels(context)
-    showAlert(context, context.getSharedPreferences(LOCAL_STORE, Context.MODE_PRIVATE), scheme, data)
+    showAlert(
+      context,
+      context.getSharedPreferences(LOCAL_STORE, Context.MODE_PRIVATE),
+      scheme,
+      data
+    )
   }
 
   @Synchronized
@@ -180,9 +186,13 @@ object AgentNotifications {
   fun receiveChat(context: Context, data: Map<String, String>) {
     val prefs = context.getSharedPreferences(LOCAL_STORE, Context.MODE_PRIVATE)
     val scheme = prefs.getString("chatScheme", null) ?: return
-    val sentAt = data["sent_at"]?.toLongOrNull() ?: return
-    val fresh = System.currentTimeMillis() - sentAt in -MAX_MESSAGE_AGE_MS..MAX_MESSAGE_AGE_MS
-    if (!fresh || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+    val sentAt = data["sent_at"]?.toLongOrNull()
+    if (sentAt == null ||
+      System.currentTimeMillis() - sentAt !in -MAX_MESSAGE_AGE_MS..MAX_MESSAGE_AGE_MS ||
+      !NotificationManagerCompat.from(context).areNotificationsEnabled()
+    ) {
+      return
+    }
     channels(context)
     if (Build.VERSION.SDK_INT >= 26) {
       manager(context).createNotificationChannel(
@@ -195,6 +205,7 @@ object AgentNotifications {
   }
 
   @Volatile private var threadOnScreen: String? = null
+
   @Volatile private var chatOnScreen = false
 
   fun setThreadOnScreen(path: String?) {
@@ -233,9 +244,12 @@ object AgentNotifications {
   fun receive(context: Context, data: Map<String, String>) {
     val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
     val updatedAt = data["updated_at"]?.toLongOrNull() ?: return
+    val deviceId = prefs.getString("deviceId", null)
+    val userId = prefs.getString("userId", null)
     val registered = prefs.getBoolean("enabled", false) &&
-      data["device_id"] == prefs.getString("deviceId", null) &&
-      data["user_id"] == prefs.getString("userId", null)
+      deviceId != null && userId != null &&
+      data["device_id"] == deviceId &&
+      data["user_hash"] == userHash(userId, deviceId)
     val fresh = System.currentTimeMillis() - updatedAt in -MAX_MESSAGE_AGE_MS..MAX_MESSAGE_AGE_MS
     if (registered && fresh && NotificationManagerCompat.from(context).areNotificationsEnabled()) {
       channels(context)
@@ -244,6 +258,11 @@ object AgentNotifications {
       updateActivity(context, prefs, data, updatedAt, alerted)
     }
   }
+
+  // The relay sends this hash instead of the account id, which FCM would see.
+  private fun userHash(userId: String, deviceId: String): String =
+    MessageDigest.getInstance("SHA-256").digest("$userId:$deviceId".toByteArray())
+      .joinToString("") { "%02x".format(it) }
 
   private fun showAlert(
     context: Context,

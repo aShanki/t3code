@@ -1,4 +1,4 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import * as Notifications from "expo-notifications";
 import { useState } from "react";
@@ -8,7 +8,8 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { localAgentAlertsAvailable } from "../../lib/personalFork";
-import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { supportsAndroidChatPush } from "../agent-awareness/androidNotifications";
 import { rajeshPushStatusAtom, type RajeshPushStatus } from "../assistant-chat/rajesh/rajesh-push";
 import { MutedScheduledTasksSettings } from "./ScheduledTaskNotificationSwitch";
@@ -29,7 +30,7 @@ const PUSH_STATUS_TEXT: Record<RajeshPushStatus, string | null> = {
 /** A personal fork's notifications: pushed by its own Rajesh gateway, or raised on this device. */
 export function LocalNotificationsSettings() {
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const save = useAtomSet(updateMobilePreferencesAtom);
+  const save = useAtomCommand(saveMobilePreferences);
   const loaded = AsyncResult.isSuccess(preferences);
   const alertsEnabled = loaded && preferences.value.localAgentAlertsEnabled !== false;
   const pushEnabled = loaded && preferences.value.rajeshPushEnabled !== false;
@@ -58,7 +59,7 @@ export function LocalNotificationsSettings() {
               subtitle="Rajesh's messages in one card, and one card per task that says where it stands. Progress and acknowledgements arrive silently. Delivered even when the app is closed."
               value={loaded ? pushEnabled : null}
               onValueChange={(value) => {
-                save({ rajeshPushEnabled: value });
+                void save({ rajeshPushEnabled: value });
                 if (value) askPermission();
               }}
             />
@@ -72,7 +73,7 @@ export function LocalNotificationsSettings() {
             subtitle="Approvals, questions, and finished or failed threads, raised by this device. With push on, Rajesh's update of a task takes the place of this device's alert for it. While on, a silent notification keeps this app connected in the background."
             value={loaded ? alertsEnabled : null}
             onValueChange={(value) => {
-              save({ localAgentAlertsEnabled: value });
+              void save({ localAgentAlertsEnabled: value });
               if (value) askPermission();
             }}
           />

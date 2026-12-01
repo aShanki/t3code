@@ -1,17 +1,39 @@
-export const NAVIGATION_TAB_ORDER = ["chat", "threads", "pullRequests", "usage"] as const;
-export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number];
+import { msg } from "gt-react-native";
+
+export const NAVIGATION_TAB_ORDER = ["chat", "threads", "pullRequests", "issues", "usage"] as const;
+/** Built, but left out of the tab bar while workflows are a soft launch on web. */
+type UnlistedTab = "workflows";
+export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number] | UnlistedTab;
+
+const SHARED_SLOT_TABS = ["pullRequests", "issues"] as const;
+export type SharedSlotTab = (typeof SHARED_SLOT_TABS)[number];
+
+export function isSharedSlotTab(value: unknown): value is SharedSlotTab {
+  return SHARED_SLOT_TABS.some((tab) => tab === value);
+}
+
+/**
+ * Pull requests and issues share one slot in the tab bar. The open one holds it, or else the one
+ * opened last; this returns the other, which the bar leaves out.
+ */
+export function sharedSlotAbsentee(selected: NavigationTab, last: unknown): SharedSlotTab {
+  const holder = isSharedSlotTab(selected) ? selected : last === "issues" ? last : "pullRequests";
+  return holder === "issues" ? "pullRequests" : "issues";
+}
 
 export function navigationCustomizationAvailable(
-  registeredSections: number = NAVIGATION_TAB_ORDER.length,
+  registeredSections: number = NAVIGATION_TAB_ORDER.length - 1,
 ) {
   return registeredSections > 4;
 }
 
 export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string>> = {
-  chat: "Chat",
-  threads: "Threads",
-  pullRequests: "Pulls",
-  usage: "Usage",
+  chat: msg("Chat", { $context: "navigation tab, personal assistant" }),
+  threads: msg("Threads", { $context: "navigation tab, list of chat threads" }),
+  pullRequests: msg("Pulls", { $context: "navigation tab, pull requests" }),
+  issues: msg("Issues", { $context: "navigation tab, issues from an issue tracker" }),
+  workflows: msg("Workflows", { $context: "navigation tab, durable workflow runs" }),
+  usage: msg("Usage", { $context: "navigation tab, provider usage limits" }),
 };
 
 function isNavigationTab(value: unknown): value is NavigationTab {
@@ -39,6 +61,14 @@ export function moveNavigationTab(
 
 export function resolveHiddenNavigationTabs(saved?: readonly unknown[]): readonly NavigationTab[] {
   return [...new Set(saved?.filter(isNavigationTab) ?? [])];
+}
+
+export function workspaceHiddenNavigationTabs(
+  saved: readonly unknown[] | undefined,
+  platform: string,
+): readonly NavigationTab[] {
+  const hidden = navigationCustomizationAvailable() ? resolveHiddenNavigationTabs(saved) : [];
+  return platform === "android" ? hidden : [...hidden, "chat"];
 }
 
 export function toggleNavigationTabVisibility(

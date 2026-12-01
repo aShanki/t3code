@@ -38,8 +38,7 @@ object DeviceKeys {
   }
 
   fun sign(alias: String, data: String): String {
-    val key = store().getKey(alias, null) as? PrivateKey
-      ?: throw IllegalStateException("No device key")
+    val key = checkNotNull(store().getKey(alias, null) as? PrivateKey) { "No device key" }
     val der = Signature.getInstance("SHA256withECDSA").run {
       initSign(key)
       update(data.toByteArray(Charsets.UTF_8))
@@ -74,7 +73,15 @@ object DeviceKeys {
 
   /** An unsigned 32-byte big-endian coordinate. */
   internal fun fixed(value: BigInteger): ByteArray {
-    val raw = value.toByteArray().let { if (it.size > 32) it.copyOfRange(it.size - 32, it.size) else it }
+    val raw = value.toByteArray().let {
+      if (it.size >
+        32
+      ) {
+        it.copyOfRange(it.size - 32, it.size)
+      } else {
+        it
+      }
+    }
     return ByteArray(32 - raw.size) + raw
   }
 

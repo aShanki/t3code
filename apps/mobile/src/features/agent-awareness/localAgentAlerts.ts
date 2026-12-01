@@ -2,9 +2,13 @@ import type {
   EnvironmentId,
   OrchestrationProjectShell,
   OrchestrationV2ThreadShell,
+  ThreadId,
 } from "@t3tools/contracts";
-import { projectThreadAwarenessV2, type AgentAwarenessPhase } from "@t3tools/shared/agentAwareness";
-import * as DateTime from "effect/DateTime";
+import {
+  projectThreadAwarenessV2,
+  type AgentAwarenessPhase,
+  type SubagentRequestAwareness,
+} from "@t3tools/shared/agentAwareness";
 
 import type { MutedScheduledTask } from "../../persistence/mobile-preferences";
 
@@ -57,8 +61,7 @@ export function localAgentRows(input: {
   readonly environmentId: EnvironmentId;
   readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
   readonly projects: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
-  /** Top-level threads whose subagent waits on an approval, with the child's update time. */
-  readonly childApprovals?: ReadonlyMap<string, string>;
+  readonly childRequests?: ReadonlyMap<ThreadId, SubagentRequestAwareness>;
   readonly mutedTaskKeys?: ReadonlySet<string>;
 }): ReadonlyArray<LocalAgentRow> {
   const projects = new Map(input.projects.map((project) => [project.id, project]));
@@ -67,18 +70,11 @@ export function localAgentRows(input: {
     if (thread.archivedAt !== null) continue;
     const project = projects.get(thread.projectId);
     if (!project) continue;
-    const childUpdatedAt = input.childApprovals?.get(thread.id);
     const state = projectThreadAwarenessV2({
       environmentId: input.environmentId,
       project,
       thread,
-      pendingSubagentRequest:
-        childUpdatedAt === undefined
-          ? null
-          : {
-              requestId: thread.id as never,
-              updatedAt: DateTime.makeUnsafe(childUpdatedAt),
-            },
+      pendingSubagentRequest: input.childRequests?.get(thread.id) ?? null,
     });
     if (state === null || state.phase === "stale") continue;
     const key = JSON.stringify([input.environmentId, thread.id]);

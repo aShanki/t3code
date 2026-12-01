@@ -44,7 +44,9 @@ object RajeshUpdate {
 
   fun install(context: Context, sha256: String, versionCode: Int) {
     require(context.packageName == PACKAGE) { "Updates are unavailable for this app." }
-    require(versionCode > installedVersion(context)) { "This update is not newer than the installed app." }
+    require(versionCode > installedVersion(context)) {
+      "This update is not newer than the installed app."
+    }
     require(sha256.matches(Regex("[a-f0-9]{64}"))) { "Invalid update digest." }
     val packages = context.packageManager
     if (Build.VERSION.SDK_INT >= 26 && !packages.canRequestPackageInstalls()) {
@@ -57,8 +59,11 @@ object RajeshUpdate {
     val directory = downloads(context)
     check(directory.exists() || directory.mkdirs()) { "Cannot create the update folder." }
     val file = File(directory, "update.apk")
+    var installerOpened = false
     try {
-      check(download(URL(releaseUrl(versionCode)), file) == sha256) { "The update's checksum did not match." }
+      check(download(URL(releaseUrl(versionCode)), file) == sha256) {
+        "The update's checksum did not match."
+      }
       verifyArchive(packages, file, versionCode)
       val uri = FileProvider.getUriForFile(context, "$PACKAGE.rajesh-updates", file)
       // Clears the installer's task: a screen left open by the last update would otherwise
@@ -72,9 +77,9 @@ object RajeshUpdate {
               Intent.FLAG_GRANT_READ_URI_PERMISSION
           )
       )
-    } catch (error: Exception) {
-      file.delete()
-      throw error
+      installerOpened = true
+    } finally {
+      if (!installerOpened) file.delete()
     }
   }
 
@@ -91,7 +96,11 @@ object RajeshUpdate {
         connection.setRequestProperty("User-Agent", "Rajesh-chat")
         val status = connection.responseCode
         if (status in 300..399) {
-          url = URL(url, connection.getHeaderField("Location") ?: error("The download redirect was empty."))
+          url =
+            URL(
+              url,
+              connection.getHeaderField("Location") ?: error("The download redirect was empty.")
+            )
           return@repeat
         }
         check(status == 200) { "The download failed ($status)." }

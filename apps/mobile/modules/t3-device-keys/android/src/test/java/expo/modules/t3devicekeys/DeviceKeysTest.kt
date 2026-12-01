@@ -10,7 +10,9 @@ import org.junit.Test
 class DeviceKeysTest {
   @Test
   fun joseSignaturesVerifyAfterConvertingBack() {
-    val generator = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }
+    val generator = KeyPairGenerator.getInstance("EC").apply {
+      initialize(ECGenParameterSpec("secp256r1"))
+    }
     repeat(50) {
       val pair = generator.generateKeyPair()
       val der = Signature.getInstance("SHA256withECDSA").run {

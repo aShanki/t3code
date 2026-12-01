@@ -1,4 +1,7 @@
-import { createEnvironmentRpcSubscriptionAtomFamily } from "@t3tools/client-runtime/state/runtime";
+import {
+  createEnvironmentRpcSubscriptionAtomFamily,
+  runAtomCommand,
+} from "@t3tools/client-runtime/state/runtime";
 import { WS_METHODS, type EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -7,7 +10,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { localAgentAlertsAvailable } from "../lib/personalFork";
 import { appAtomRegistry } from "./atom-registry";
-import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "./preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "./preferences";
 import { refreshMutedScheduledTasks } from "./scheduled-task-alert-preferences";
 import { serverEnvironment } from "./server";
 
@@ -25,7 +28,7 @@ const scheduledTasksWithMuteRefreshAtom = Atom.family((environmentId: Environmen
                 mutedScheduledTasks
               )
                 return;
-              appAtomRegistry.set(updateMobilePreferencesAtom, {
+              void runAtomCommand(appAtomRegistry, saveMobilePreferences, {
                 transform: (current) => ({
                   mutedScheduledTasks: refreshMutedScheduledTasks(
                     current.mutedScheduledTasks ?? [],

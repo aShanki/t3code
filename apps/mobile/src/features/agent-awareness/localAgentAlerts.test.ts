@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   ProjectId,
+  RuntimeRequestId,
   ScheduledTaskId,
   ThreadId,
   type OrchestrationV2ThreadShell,
@@ -249,7 +250,12 @@ describe("local agent alerts", () => {
         thread("parent", { status: "completed" }),
         thread("old", { status: "running", archivedAt: DateTime.makeUnsafe(now) }),
       ],
-      childApprovals: new Map([["parent", new Date(now).toISOString()]]),
+      childRequests: new Map([
+        [
+          ThreadId.make("parent"),
+          { requestId: RuntimeRequestId.make("approval"), updatedAt: DateTime.makeUnsafe(now) },
+        ],
+      ]),
     });
     expect(rows.map((row) => [row.threadTitle, row.phase])).toEqual([
       ["Task parent", "waiting_for_approval"],

@@ -1,50 +1,36 @@
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { useCallback } from "react";
 import { BackHandler, Keyboard, Platform } from "react-native";
-import {
-  resetAndroidWorkspace,
-  returnToAndroidWorkspaceList,
-} from "../../../lib/android-workspace-navigation";
-import { useWorkspaceTabs } from "./WorkspaceTabsContext";
-import type { WorkspaceTab } from "./workspace-tabs-state";
+import { returnToAndroidWorkspaceList } from "../../../lib/android-workspace-navigation";
 
-function useWorkspaceListNavigation(tab: WorkspaceTab) {
+import { useWorkspaceTabs } from "./WorkspaceTabsContext";
+
+export function useWorkspaceBackNavigation(returnTab?: "chat") {
   const navigation = useNavigation();
   const dispatch = useWorkspaceTabs()?.dispatch;
   return () => {
     if (Platform.OS === "android") {
-      dispatch?.({ type: "select", tab });
-      resetAndroidWorkspace(navigation);
+      returnToAndroidWorkspaceList(
+        navigation,
+        returnTab ? () => dispatch?.({ type: "select", tab: returnTab }) : undefined,
+      );
     } else if (navigation.canGoBack()) navigation.goBack();
     else navigation.dispatch(StackActions.replace("Home"));
   };
 }
 
-export function useWorkspaceBackNavigation(tab: WorkspaceTab) {
-  const navigation = useNavigation();
-  const dispatch = useWorkspaceTabs()?.dispatch;
-  const returnToList = useWorkspaceListNavigation(tab);
-  return () => {
-    if (Platform.OS === "android") {
-      returnToAndroidWorkspaceList(navigation, () => dispatch?.({ type: "select", tab }));
-    } else returnToList();
-  };
-}
-
-export function useAndroidWorkspaceBack(tab: WorkspaceTab) {
-  const dispatch = useWorkspaceTabs()?.dispatch;
-  const goBack = useWorkspaceBackNavigation(tab);
+export function useAndroidWorkspaceBack(returnTab?: "chat") {
+  const goBack = useWorkspaceBackNavigation(returnTab);
   useFocusEffect(
     useCallback(() => {
       if (Platform.OS !== "android") return;
-      dispatch?.({ type: "select", tab });
       const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
         if (Keyboard.isVisible()) Keyboard.dismiss();
         else goBack();
         return true;
       });
       return () => subscription.remove();
-    }, [goBack, dispatch, tab]),
+    }, [goBack]),
   );
   return goBack;
 }

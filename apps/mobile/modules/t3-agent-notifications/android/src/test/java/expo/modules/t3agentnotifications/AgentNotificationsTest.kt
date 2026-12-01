@@ -53,7 +53,7 @@ abstract class AgentNotificationsFixture {
 
   protected fun update(alertId: String, active: Boolean) = mapOf(
     "device_id" to "device",
-    "user_id" to "user",
+    "user_hash" to "60a4ea94a99303630c40fff23f4de5c06a8f978289a3889f31edfac3b89f85d7",
     "updated_at" to System.currentTimeMillis().toString(),
     "active" to active.toString(),
     "activity_title" to "1 active agent",
@@ -69,7 +69,7 @@ abstract class AgentNotificationsFixture {
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [24, 26, 33, 36], manifest = Config.NONE)
-class AgentNotificationsTest : AgentNotificationsFixture() {
+class RajeshNotificationsTest : AgentNotificationsFixture() {
   private fun chat(id: String, sentAt: Long = System.currentTimeMillis()) = mapOf(
     "t3_kind" to "chat_message",
     "alert_id" to id,
@@ -85,7 +85,13 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
     assertTrue(manager.activeNotifications.isEmpty())
 
     AgentNotifications.setChatPush(context, "t3code-chat")
-    AgentNotifications.receiveChat(context, chat("stale", System.currentTimeMillis() - 11 * 60 * 1000))
+    AgentNotifications.receiveChat(
+      context,
+      chat(
+        "stale",
+        System.currentTimeMillis() - 11 * 60 * 1000
+      )
+    )
     assertTrue(manager.activeNotifications.isEmpty())
     AgentNotifications.receiveChat(context, chat("one"))
     AgentNotifications.receiveChat(context, chat("one"))
@@ -206,7 +212,12 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
     // A new state alerts again, and opening the task's thread clears its card.
     AgentNotifications.receiveChat(
       context,
-      card("pushed-3", "task:env/two", "alert_title" to "Done · Import the catalog", "alert_state" to "done")
+      card(
+        "pushed-3",
+        "task:env/two",
+        "alert_title" to "Done · Import the catalog",
+        "alert_state" to "done"
+      )
     )
     assertTrue(alerts(cards().first { it.id == "task:env/two".hashCode() }))
     AgentNotifications.cardsSeen(context, "/threads/env/one")
@@ -248,7 +259,11 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
     AgentNotifications.cancelCard(context, "inbox:att_1")
     assertTrue(cards().isEmpty())
   }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [24, 26, 33, 36], manifest = Config.NONE)
+class AgentNotificationsTest : AgentNotificationsFixture() {
   @Test
   fun alertHistoryEvictsOnlyTheOldestEntryAfterCapacity() {
     lifecycle.currentState = Lifecycle.State.RESUMED
@@ -843,7 +858,7 @@ class AgentNotificationChannelsTest {
     AgentNotifications.configure(context, "device", "user", "t3code-dev", true)
     val running = mapOf(
       "device_id" to "device",
-      "user_id" to "user",
+      "user_hash" to "60a4ea94a99303630c40fff23f4de5c06a8f978289a3889f31edfac3b89f85d7",
       "updated_at" to System.currentTimeMillis().toString(),
       "active" to "true",
       "activity_title" to "Agent activity"

@@ -61,8 +61,7 @@ internal object AgentCards {
     val generic = data["alert_generic"] == "1"
     val shown = manager.activeNotifications.firstOrNull { it.tag == TAG && it.id == id }
       ?.notification?.extras
-    val sameEvent = shown != null && state != null && shown.getString(EXTRA_STATE) == state &&
-      now - shown.getLong(EXTRA_POSTED) < SAME_EVENT_MS
+    val sameEvent = isSameEvent(shown, state, now)
     if (sameEvent && generic && !shown!!.getBoolean(EXTRA_GENERIC)) return
     val quiet = data["alert_quiet"] == "1"
     val inbox = data["alert_inbox"]?.takeIf { it.isNotBlank() }
@@ -75,48 +74,77 @@ internal object AgentCards {
       putString(EXTRA_THREAD, data["alert_thread"])
       putBoolean(EXTRA_GENERIC, generic)
     }
-    val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
-    val open = AgentNotifications.contentIntent(context, scheme, path, id)
+    val isTask = slot.startsWith(TASK_SLOT) || inbox != null
+    val channel = when {
+      quiet -> QUIET_CHANNEL
+      isTask -> TASK_CHANNEL
+      else -> chatChannel
+    }
     channels(context)
-    if (slot.startsWith(TASK_SLOT) || inbox != null) {
-      val title = data["alert_title"].orEmpty().take(120)
+    val builder = base(context, channel, quiet)
+      .setWhen(now)
+      .setContentIntent(AgentNotifications.contentIntent(context, scheme, path, id))
+      .addExtras(extras)
+    if (isTask) {
       val body = data["alert_body"].orEmpty().take(608)
-      val builder = base(context, if (quiet) QUIET_CHANNEL else TASK_CHANNEL, quiet)
-        .setOnlyAlertOnce(sameEvent)
-        .setContentTitle(title).setContentText(body)
+      builder.setOnlyAlertOnce(sameEvent)
+        .setContentTitle(data["alert_title"].orEmpty().take(120))
+        .setContentText(body)
         .setStyle(NotificationCompat.BigTextStyle().bigText(body))
         .setColor(color(state))
-        .setWhen(now)
-        .setContentIntent(open)
-        .addExtras(extras)
-      val thread = data["alert_thread"]
-      if (thread != null && thread != data["alert_path"]) {
-        AgentNotifications.contentIntent(context, scheme, thread, id)?.let {
-          builder.addAction(0, "Open task", it)
-        }
-      }
-      manager.notify(TAG, id, builder.build())
+      addOpenTaskAction(context, scheme, data, id, builder)
     } else {
-      val sender = data["alert_title"].orEmpty().take(120)
-      // A card the owner dismissed or opened starts again from this message.
-      val earlier = if (shown == null) emptyList() else chatLines(prefs.getString(CHAT_LINES_KEY, null))
-      val lines = (earlier + ChatLine(data["alert_body"].orEmpty().take(608), now)).takeLast(CHAT_LINES)
-      prefs.edit().putString(
-        CHAT_LINES_KEY,
-        JSONArray(lines.map { JSONObject().put("text", it.text).put("time", it.time) }).toString()
-      ).apply()
-      val from = Person.Builder().setName(sender).build()
-      val style = NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
-      lines.forEach { style.addMessage(it.text, it.time, from) }
-      val builder = base(context, if (quiet) QUIET_CHANNEL else chatChannel, quiet)
-        .setContentTitle(sender).setContentText(lines.last().text)
-        .setStyle(style)
-        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-        .setWhen(now)
-        .setContentIntent(open)
-        .addExtras(extras)
-      manager.notify(TAG, id, builder.build())
+      appendChatMessage(context, builder, data, now, shown != null)
     }
+    manager.notify(TAG, id, builder.build())
+  }
+
+  private fun isSameEvent(shown: Bundle?, state: String?, now: Long) =
+    shown != null && state != null && shown.getString(EXTRA_STATE) == state &&
+      now - shown.getLong(EXTRA_POSTED) < SAME_EVENT_MS
+
+  private fun addOpenTaskAction(
+    context: Context,
+    scheme: String,
+    data: Map<String, String>,
+    id: Int,
+    builder: NotificationCompat.Builder
+  ) {
+    val thread = data["alert_thread"] ?: return
+    if (thread != data["alert_path"]) {
+      AgentNotifications.contentIntent(context, scheme, thread, id)?.let {
+        builder.addAction(0, "Open task", it)
+      }
+    }
+  }
+
+  private fun appendChatMessage(
+    context: Context,
+    builder: NotificationCompat.Builder,
+    data: Map<String, String>,
+    now: Long,
+    hadCard: Boolean
+  ) {
+    val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+    val sender = data["alert_title"].orEmpty().take(120)
+    // A card the owner dismissed or opened starts again from this message.
+    val earlier = if (hadCard) chatLines(prefs.getString(CHAT_LINES_KEY, null)) else emptyList()
+    val lines = (
+      earlier + ChatLine(
+        data["alert_body"].orEmpty().take(608),
+        now
+      )
+      ).takeLast(CHAT_LINES)
+    prefs.edit().putString(
+      CHAT_LINES_KEY,
+      JSONArray(lines.map { JSONObject().put("text", it.text).put("time", it.time) }).toString()
+    ).apply()
+    val from = Person.Builder().setName(sender).build()
+    val style = NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
+    lines.forEach { style.addMessage(it.text, it.time, from) }
+    builder.setContentTitle(sender).setContentText(lines.last().text)
+      .setStyle(style)
+      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
   }
 
   /** The user has read whatever opens at `path`: its cards have nothing left to say. */

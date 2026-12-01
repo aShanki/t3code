@@ -25,11 +25,10 @@ export function isDraftThreadRoute(
   );
 }
 
-/** The workspace tab a thread returns to: Chat when opened from it, else Threads. */
-export function threadReturnTab(params: object | undefined): "chat" | "threads" {
+export function threadReturnTab(params: object | undefined): "chat" | undefined {
   return params !== undefined && "returnTab" in params && params.returnTab === "chat"
     ? "chat"
-    : "threads";
+    : undefined;
 }
 
 export function submittedThreadParams(environmentId: string, threadId: string) {

@@ -1,6 +1,10 @@
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
-import type { EnvironmentId, OrchestrationV2ShellSnapshot } from "@t3tools/contracts";
-import { subagentAwaitsApproval, type AgentAwarenessPhase } from "@t3tools/shared/agentAwareness";
+import type { EnvironmentId, OrchestrationV2ShellSnapshot, ThreadId } from "@t3tools/contracts";
+import {
+  subagentAwaitsUser,
+  type AgentAwarenessPhase,
+  type SubagentRequestAwareness,
+} from "@t3tools/shared/agentAwareness";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Notifications from "expo-notifications";
@@ -66,17 +70,22 @@ const localAlertInputsAtom = Atom.make((get): LocalAlertInputs => {
   };
 }).pipe(Atom.withLabel("mobile:local-agent-alerts:inputs"));
 
-/** Top-level threads whose subagent waits on an approval, as the relay republishes them. */
-function childApprovals(snapshot: OrchestrationV2ShellSnapshot): ReadonlyMap<string, string> {
-  const approvals = new Map<string, string>();
+function childRequests(snapshot: OrchestrationV2ShellSnapshot) {
+  const requests = new Map<ThreadId, SubagentRequestAwareness>();
   for (const thread of snapshot.threads) {
-    if (thread.archivedAt !== null || !subagentAwaitsApproval(thread)) continue;
+    const request = thread.pendingRuntimeRequest;
+    if (thread.archivedAt !== null || request === null || !subagentAwaitsUser(thread)) continue;
     const root = thread.lineage.rootThreadId;
-    const updatedAt = DateTime.formatIso(thread.updatedAt);
-    const current = approvals.get(root);
-    if (current === undefined || current < updatedAt) approvals.set(root, updatedAt);
+    const current = requests.get(root);
+    if (current === undefined || DateTime.isGreaterThan(thread.updatedAt, current.updatedAt)) {
+      requests.set(root, {
+        requestId: request.id,
+        updatedAt: thread.updatedAt,
+        waitsForInput: request.kind === "user_input",
+      });
+    }
   }
-  return approvals;
+  return requests;
 }
 
 /**
@@ -146,7 +155,10 @@ export function installLocalAgentAlerts(): () => void {
         preferences: DEFAULT_LOCAL_ALERT_PREFERENCES,
         nowMs,
       });
-      previous.set(environmentId, new Map(Array.from(rows.values(), (row) => [row.key, row.phase])));
+      previous.set(
+        environmentId,
+        new Map(Array.from(rows.values(), (row) => [row.key, row.phase])),
+      );
       if (!enabled) continue;
       for (const row of decision.rows) {
         alert(environmentId, row, row.phase === "waiting_for_approval" ? 0 : rajeshWaitMs);
@@ -191,7 +203,7 @@ export function installLocalAgentAlerts(): () => void {
           environmentId,
           threads: snapshot.threads,
           projects: snapshot.projects,
-          childApprovals: childApprovals(snapshot),
+          childRequests: childRequests(snapshot),
           mutedTaskKeys,
         });
         observations.set(environmentId, new Map(rows.map((row) => [row.slot, row])));

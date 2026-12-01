@@ -1,8 +1,9 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 
 import type { AssistantChat, RajeshChat } from "../../persistence/mobile-preferences";
-import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { useAtomCommand } from "../../state/use-atom-command";
 import type { QueuedThreadMessage } from "../../state/thread-outbox";
 
 /** `undefined` while preferences load, `null` when no chat is set up. */
@@ -13,7 +14,7 @@ export function useAssistantChat(): AssistantChat | null | undefined {
 }
 
 export function useRememberAssistantChat() {
-  const update = useAtomSet(updateMobilePreferencesAtom);
+  const update = useAtomCommand(saveMobilePreferences);
   return (message: QueuedThreadMessage) =>
     update({
       assistantChat: {
@@ -32,13 +33,13 @@ export function useRajeshChat(): RajeshChat | null | undefined {
 }
 
 export function useSetRajeshChat() {
-  const update = useAtomSet(updateMobilePreferencesAtom);
+  const update = useAtomCommand(saveMobilePreferences);
   return (chat: RajeshChat | undefined) => update({ rajeshChat: chat });
 }
 
 /** Unlinks the chat; its thread stays in Threads. */
 export function useForgetAssistantChat() {
-  const update = useAtomSet(updateMobilePreferencesAtom);
+  const update = useAtomCommand(saveMobilePreferences);
   // Patches merge over stored values, so the key is cleared explicitly rather than omitted.
   return () => update({ assistantChat: undefined });
 }

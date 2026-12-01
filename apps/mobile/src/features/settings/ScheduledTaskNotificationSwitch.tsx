@@ -1,11 +1,12 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ScheduledTask } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { View } from "react-native";
 
 import type { MutedScheduledTask } from "../../persistence/mobile-preferences";
 import { useEnvironments } from "../../state/environments";
-import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { useAtomCommand } from "../../state/use-atom-command";
 import {
   scheduledTaskAlertPreference,
   scheduledTaskMuteUpdate,
@@ -21,7 +22,7 @@ export function ScheduledTaskNotificationSwitch({
   readonly task: ScheduledTask;
 }) {
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const save = useAtomSet(updateMobilePreferencesAtom);
+  const save = useAtomCommand(saveMobilePreferences);
   const loaded = AsyncResult.isSuccess(preferences);
   const muted =
     loaded &&
@@ -34,7 +35,9 @@ export function ScheduledTaskNotificationSwitch({
       disabled={!loaded}
       value={!muted}
       onValueChange={(value) =>
-        save(scheduledTaskMuteUpdate(scheduledTaskAlertPreference(environmentId, task), !value))
+        void save(
+          scheduledTaskMuteUpdate(scheduledTaskAlertPreference(environmentId, task), !value),
+        )
       }
     />
   );
@@ -46,7 +49,7 @@ export function MutedScheduledTasksSettings({
   readonly tasks: readonly MutedScheduledTask[];
 }) {
   const { environments } = useEnvironments();
-  const save = useAtomSet(updateMobilePreferencesAtom);
+  const save = useAtomCommand(saveMobilePreferences);
   const labels = new Map(
     environments.map((environment) => [environment.environmentId, environment.label]),
   );
@@ -64,7 +67,7 @@ export function MutedScheduledTasksSettings({
             label={task.title}
             subtitle={labels.get(task.environmentId) ?? task.environmentId}
             value={false}
-            onValueChange={() => save(scheduledTaskMuteUpdate(task, false))}
+            onValueChange={() => void save(scheduledTaskMuteUpdate(task, false))}
           />
         </View>
       ))}

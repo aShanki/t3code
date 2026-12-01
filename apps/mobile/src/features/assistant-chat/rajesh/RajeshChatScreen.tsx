@@ -653,7 +653,6 @@ export function RajeshChatScreen(props: { readonly chat: RajeshChat }) {
   const openThread = useOpenThread();
   const styles = useMarkdownStyles();
   const [token, setToken] = useState<string | null | undefined>(undefined);
-  // A store rather than state, so dictation can read and follow the draft as it does a thread's.
   const [draft] = useState(createDraftStore);
   const text = useSyncExternalStore(draft.subscribe, draft.get);
   const setText = draft.set;
@@ -662,7 +661,6 @@ export function RajeshChatScreen(props: { readonly chat: RajeshChat }) {
     ownerKey: `rajesh:${chat.taskKey}`,
     label: "Rajesh",
     readDraftMessage: draft.get,
-    subscribeToDraftChanges: draft.subscribe,
     selection,
     onChangeDraftMessage: draft.set,
     onChangeSelection: setSelection,
@@ -934,15 +932,10 @@ export function RajeshChatScreen(props: { readonly chat: RajeshChat }) {
     }
     if (payload.uris.length === 0) return;
     void appendAttachments("Could not paste image", async () => {
-      const images = await convertPastedImagesToAttachments({
+      return convertPastedImagesToAttachments({
         uris: payload.uris,
         existingCount: attachments.length,
       });
-      return {
-        attachments: images,
-        error:
-          images.length === payload.uris.length ? null : "Copy the image again and try pasting.",
-      };
     });
   };
 
