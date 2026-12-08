@@ -93,6 +93,7 @@ SECONDS=0
 "${runner[@]}" vp run --filter @t3tools/mobile typecheck
 "${runner[@]}" vp test run apps/mobile/src/features/assistant-chat apps/mobile/src/features/updates \
   apps/mobile/src/features/agent-awareness apps/mobile/src/features/layout/workspace
+"${runner[@]}" node --test scripts/rajesh-telemetry-receiver.test.mjs
 "${runner[@]}" vp run lint:mobile
 
 # Some Gradle projects build inside node_modules. Preserve directories shipped by pnpm.

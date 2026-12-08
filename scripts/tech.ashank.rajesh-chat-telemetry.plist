@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>tech.ashank.rajesh-chat-telemetry</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/ashank/.local/bin/node</string>
+    <string>/Users/ashank/projects/t3code-rajesh-sync/scripts/rajesh-telemetry-receiver.mjs</string>
+  </array>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/Users/ashank/Library/Logs/t3code/rajesh-chat-telemetry-receiver.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/ashank/Library/Logs/t3code/rajesh-chat-telemetry-receiver.log</string>
+</dict>
+</plist>
