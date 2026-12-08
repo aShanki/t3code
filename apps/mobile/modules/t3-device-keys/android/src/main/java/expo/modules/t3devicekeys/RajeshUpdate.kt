@@ -6,21 +6,25 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import java.io.File
 import java.net.URL
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
-/**
- * Installs a Rajesh chat release from this fork's GitHub Releases. The download must match the
- * release's SHA-256, and the package, version and signing certificate must match the installed
- * app before Android's installer opens; Android repeats the certificate check itself.
- */
 object RajeshUpdate {
-  private const val PACKAGE = "tech.ashank.t3code.chat"
+  const val PACKAGE = "tech.ashank.t3code.chat"
   private const val MAX_BYTES = 300L * 1024 * 1024
   private const val MAX_REDIRECTS = 5
+  private val digestPattern = Regex("[a-f0-9]{64}")
+  private val downloadLock = Mutex()
 
   internal fun releaseUrl(versionCode: Int) =
     "https://github.com/aShanki/t3code/releases/download/rajesh-chat-v$versionCode/rajesh-chat-arm64.apk"
@@ -37,56 +41,59 @@ object RajeshUpdate {
 
   private fun downloads(context: Context) = File(context.cacheDir, "rajesh-updates")
 
-  /** Removes the downloaded release, which Android leaves in place after installing it. */
-  fun clearDownload(context: Context) {
-    downloads(context).deleteRecursively()
+  suspend fun clearDownload(context: Context) {
+    downloadLock.withLock { downloads(context).deleteRecursively() }
   }
 
-  fun install(context: Context, sha256: String, versionCode: Int) {
+  fun isForeground() = ProcessLifecycleOwner.get().lifecycle.currentState
+    .isAtLeast(Lifecycle.State.STARTED)
+
+  fun canInstall(context: Context) =
+    Build.VERSION.SDK_INT < 26 || context.packageManager.canRequestPackageInstalls()
+
+  fun openInstallSettings(context: Context) {
     require(context.packageName == PACKAGE) { "Updates are unavailable for this app." }
+    context.startActivity(
+      Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$PACKAGE"))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+  }
+
+  suspend fun install(
+    context: Context,
+    sha256: String,
+    versionCode: Int,
+    background: Boolean = false
+  ): String = downloadLock.withLock {
+    require(context.packageName == PACKAGE) { "Updates are unavailable for this app." }
+    require(digestPattern.matches(sha256)) { "Invalid update digest." }
+    if (!canInstall(context)) return@withLock "permission-required"
+    if (background && withContext(Dispatchers.Main) { isForeground() }) return@withLock "submitted"
+    if (RajeshInstaller.hasSession(context)) return@withLock "submitted"
     require(versionCode > installedVersion(context)) {
       "This update is not newer than the installed app."
-    }
-    require(sha256.matches(Regex("[a-f0-9]{64}"))) { "Invalid update digest." }
-    val packages = context.packageManager
-    if (Build.VERSION.SDK_INT >= 26 && !packages.canRequestPackageInstalls()) {
-      context.startActivity(
-        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$PACKAGE"))
-          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      )
-      error("Allow Rajesh chat to install apps, then check for updates again.")
     }
     val directory = downloads(context)
     check(directory.exists() || directory.mkdirs()) { "Cannot create the update folder." }
     val file = File(directory, "update.apk")
-    var installerOpened = false
     try {
       check(download(URL(releaseUrl(versionCode)), file) == sha256) {
         "The update's checksum did not match."
       }
-      verifyArchive(packages, file, versionCode)
-      val uri = FileProvider.getUriForFile(context, "$PACKAGE.rajesh-updates", file)
-      // Clears the installer's task: a screen left open by the last update would otherwise
-      // come forward in place of this install.
-      context.startActivity(
-        Intent(Intent.ACTION_VIEW)
-          .setDataAndType(uri, "application/vnd.android.package-archive")
-          .addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or
-              Intent.FLAG_ACTIVITY_CLEAR_TASK or
-              Intent.FLAG_GRANT_READ_URI_PERMISSION
-          )
-      )
-      installerOpened = true
+      verifyArchive(context.packageManager, file, versionCode)
+      RajeshInstaller.install(context, file, background)
     } finally {
-      if (!installerOpened) file.delete()
+      file.delete()
     }
+    "submitted"
   }
 
   /** Writes the file and returns its SHA-256, following redirects only between GitHub's hosts. */
-  private fun download(start: URL, file: File): String {
+  private suspend fun download(start: URL, file: File): String {
+    val scope = currentCoroutineContext()
     var url = start
     repeat(MAX_REDIRECTS + 1) {
+      scope.ensureActive()
       require(validDownloadHost(url)) { "The update came from an unexpected host." }
       val connection = url.openConnection() as HttpsURLConnection
       try {
@@ -110,6 +117,7 @@ object RajeshUpdate {
           file.outputStream().use { output ->
             val buffer = ByteArray(65_536)
             while (true) {
+              scope.ensureActive()
               val count = input.read(buffer)
               if (count < 0) break
               bytes += count
