@@ -43,6 +43,7 @@ import {
   convertPastedImagesToAttachments,
   pickComposerFiles,
   pickComposerMedia,
+  type ComposerMediaSource,
   type DraftComposerAttachment,
 } from "../../../lib/composerImages";
 import { releaseUnusedComposerAttachmentFiles } from "../../../state/use-composer-drafts";
@@ -914,14 +915,14 @@ export function RajeshChatScreen(props: { readonly chat: RajeshChat }) {
       finishPreparing();
     }
   };
-  const pick = (kind: "camera" | "media" | "files") =>
+  const pick = (kind: ComposerMediaSource | "files") =>
     appendAttachments("Could not attach file", async () => {
       const existingCount = attachments.length;
       if (kind === "files") {
         const { files, error } = await pickComposerFiles({ existingCount });
         return { attachments: files, error };
       }
-      return pickComposerMedia({ existingCount, source: kind === "camera" ? "camera" : "library" });
+      return pickComposerMedia({ existingCount, source: kind });
     });
   const paste = (payload: PasteEventPayload) => {
     if (payload.type === "text" || voiceInput.freezesEditor || attachmentPreparation.current)
@@ -1327,8 +1328,7 @@ export function RajeshChatScreen(props: { readonly chat: RajeshChat }) {
                   <ComposerAttachmentButton
                     supportsFiles
                     disabled={preparing}
-                    onPickCamera={() => pick("camera")}
-                    onPickMedia={() => pick("media")}
+                    onPickMedia={pick}
                     onPickFiles={() => pick("files")}
                   />
                 </View>

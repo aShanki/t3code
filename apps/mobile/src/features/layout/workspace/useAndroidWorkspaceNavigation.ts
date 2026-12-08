@@ -3,11 +3,11 @@ import { useCallback } from "react";
 import { BackHandler, Keyboard, Platform } from "react-native";
 import { returnToAndroidWorkspaceList } from "../../../lib/android-workspace-navigation";
 
-import { useWorkspaceTabs } from "./WorkspaceTabsContext";
+import { useWorkspaceTabControls } from "./WorkspaceTabsContext";
 
 export function useWorkspaceBackNavigation(returnTab?: "chat") {
   const navigation = useNavigation();
-  const dispatch = useWorkspaceTabs()?.dispatch;
+  const dispatch = useWorkspaceTabControls()?.dispatch;
   return () => {
     if (Platform.OS === "android") {
       returnToAndroidWorkspaceList(

@@ -4,6 +4,7 @@ import {
   navigationCustomizationAvailable,
   moveNavigationTab,
   overflowNavigationTabs,
+  effectiveHiddenNavigationTabs,
   enabledNavigationTabs,
   sharedSlotAbsentee,
   toggleNavigationTabVisibility,
@@ -85,5 +86,33 @@ describe("navigation tab order", () => {
     expect(
       resolveSelectedNavigationTab(undefined, NAVIGATION_TAB_ORDER, "threads"),
     ).toBeUndefined();
+  });
+
+  it("keeps the other shared entry available when its remembered holder is hidden", () => {
+    const hidden = effectiveHiddenNavigationTabs(
+      ["usage", "pullRequests"],
+      "threads",
+      "pullRequests",
+      "ios",
+    );
+    expect(visibleNavigationTabs(undefined, hidden)).toEqual(["threads", "issues"]);
+    const activeHidden = effectiveHiddenNavigationTabs(["issues"], "issues", "issues", "ios");
+    expect(visibleNavigationTabs(undefined, activeHidden)).toEqual([
+      "threads",
+      "pullRequests",
+      "usage",
+    ]);
+    expect(
+      visibleNavigationTabs(
+        undefined,
+        effectiveHiddenNavigationTabs(["issues", "pullRequests"], "threads", "issues", "ios"),
+      ),
+    ).toEqual(["threads", "usage"]);
+    expect(
+      visibleNavigationTabs(
+        undefined,
+        effectiveHiddenNavigationTabs([], "threads", "issues", "ios"),
+      ),
+    ).toEqual(["threads", "issues", "usage"]);
   });
 });

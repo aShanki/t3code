@@ -56,6 +56,7 @@ object AgentNotifications {
   private const val ACTIVITY_TAG = "t3-agent-activity"
   private const val ALERT_TAG = "t3-agent-alert"
   private const val ALERT_ID_EXTRA = "t3AlertId"
+  private const val ALERT_THREAD_TAG = "$ALERT_TAG-thread:"
   private const val ACTIVITY_ID = 73001
   private const val MAX_MESSAGE_AGE_MS = 10 * 60 * 1000L
   private const val RUNNING_LIFETIME_MS = 2 * 60 * 60 * 1000L
@@ -95,6 +96,7 @@ object AgentNotifications {
     val manager = manager(context)
     manager.activeNotifications.filter {
       it.tag == ACTIVITY_TAG || it.tag == ALERT_TAG ||
+        it.tag?.startsWith(ALERT_THREAD_TAG) == true ||
         it.tag?.startsWith("$ALERT_TAG-summary:") == true
     }
       .forEach { manager.cancel(it.tag, it.id) }
@@ -286,7 +288,8 @@ object AgentNotifications {
         (visibleThread != null && data["alert_path"] == visibleThread) ||
           (chatOnScreen && data["alert_path"] == CHAT_PATH)
         )
-      if (!onScreen) {
+      val current = channel != ALERT_CHANNEL || advanceThreadAlert(prefs, data)
+      if (!onScreen && current) {
         postAlert(context, scheme, data, alertId, channel)
       }
       prefs.edit().remove("seenAlerts").putString(
@@ -294,7 +297,7 @@ object AgentNotifications {
         (seen.takeLast(63) + alertId).joinToString("\n")
       ).apply()
       // Android drops posts to a blocked channel, so that alert shows nothing.
-      return !onScreen && (
+      return !onScreen && current && (
         Build.VERSION.SDK_INT < 26 ||
           manager(context).getNotificationChannel(channel)?.importance !=
           NotificationManager.IMPORTANCE_NONE
@@ -317,17 +320,52 @@ object AgentNotifications {
     val title = data["alert_title"].orEmpty().take(120)
     // Grouped alerts list up to five 120-character thread titles.
     val body = data["alert_body"].orEmpty().take(608)
-    val id = alertId.hashCode()
-    val group = data["alert_group"]?.takeIf { it.isNotBlank() } ?: ALERT_TAG
+    val groupName = data["alert_group"]?.takeIf { it.isNotBlank() }
+    val threadGroup = groupName?.takeIf { channel == ALERT_CHANNEL }
+    // alert_id is unique per turn; keying on the thread makes its next alert replace this one.
+    // The tag carries the whole group, since distinct groups can share a String hash.
+    val tag = threadGroup?.let { "$ALERT_THREAD_TAG$it" } ?: ALERT_TAG
+    val id = if (threadGroup != null) 0 else alertId.hashCode()
+    val group = groupName ?: ALERT_TAG
     val notification = base(context, channel)
       .setContentTitle(title).setContentText(body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(body))
       .setAutoCancel(true)
       .setGroup(group)
       .addExtras(Bundle().apply { putString(ALERT_ID_EXTRA, alertId) })
-      .setContentIntent(contentIntent(context, scheme, data["alert_path"], id))
+      .setContentIntent(
+        contentIntent(context, scheme, data["alert_path"], (threadGroup ?: alertId).hashCode()),
+      )
       .build()
-    manager(context).notify(ALERT_TAG, id, notification)
+    manager(context).notify(tag, id, notification)
+    postGroupSummary(context, group, channel)
+  }
+
+  // updated_at is when the relay read the thread's current state, so unlike the turn's own
+  // time it never moves backward: a push stamped earlier than the thread's last alert is late.
+  private fun advanceThreadAlert(prefs: SharedPreferences, data: Map<String, String>): Boolean {
+    val group = data["alert_group"]?.takeIf { it.isNotBlank() }
+    val at = data["updated_at"]?.toLongOrNull()
+    if (group == null || at == null) return true
+    val times = prefs.getString("threadAlertTimes", null)?.lines().orEmpty()
+      .mapNotNull { line ->
+        val parts = line.split('\t', limit = 2)
+        parts.getOrNull(1)?.let { key -> parts[0].toLongOrNull()?.let { key to it } }
+      }
+      .toMap()
+    val late = at < (times[group] ?: Long.MIN_VALUE)
+    if (!late) {
+      val kept = (times - group).entries.toList().takeLast(63).map { "${it.value}\t${it.key}" }
+      prefs.edit().putString("threadAlertTimes", (kept + "$at\t$group").joinToString("\n")).apply()
+    }
+    return !late
+  }
+
+  private fun postGroupSummary(
+    context: Context,
+    group: String,
+    channel: String
+  ) {
     val children = manager(context).activeNotifications.filter {
       it.tag == ALERT_TAG && it.notification.group == group
     }

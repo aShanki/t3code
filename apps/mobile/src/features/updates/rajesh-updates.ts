@@ -44,7 +44,7 @@ export async function checkRajeshUpdate(manual = false): Promise<void> {
         return;
       }
       if (!response.ok) {
-        throw new Error(m(msg("Update check failed ({status})."), { status: response.status }));
+        throw new Error(m(msg`Update check failed (${{ status: response.status }}).`));
       }
       latest = await response.json();
     } finally {

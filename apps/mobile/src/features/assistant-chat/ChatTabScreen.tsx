@@ -47,7 +47,7 @@ import {
 import { useThreadOutboxMessages } from "../../state/use-thread-outbox";
 import { setAndroidChatOnScreen } from "../agent-awareness/androidNotifications";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
+import { useWorkspaceTabsSelector } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
 import { useMarkdownStyles } from "../threads/ThreadFeed";
 import { resolveThreadListV2Status } from "../threads/threadListV2";
@@ -67,7 +67,7 @@ export function ChatTabScreen() {
   const rajesh = useRajeshChat();
   const [useT3Thread, setUseT3Thread] = useState(false);
   const focused = useIsFocused();
-  const chatTabSelected = useWorkspaceTabs()?.state.selectedTab === "chat";
+  const chatTabSelected = useWorkspaceTabsSelector((state) => state.selectedTab) === "chat";
   const rajeshOnScreen = rajesh != null && focused && chatTabSelected;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the native notifier the chat is visible, so a pushed message is not also notified
   useEffect(() => {

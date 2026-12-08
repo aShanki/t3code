@@ -1,5 +1,6 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { msg, useMessages, type Msg } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
@@ -29,12 +30,29 @@ const ATTENTION = {
 };
 const NEUTRAL = { pill: "bg-grouped-card", text: "text-foreground", tint: "accent-foreground" };
 
+const UNAVAILABLE = {
+  icon: "wifi.slash",
+  pill: "bg-grouped-card",
+  text: "text-foreground-muted",
+  tint: "accent-foreground-muted",
+} as const;
+
 const TASK_STATUS: Readonly<
   Record<
     TaskStatus,
-    { label: string; icon: AppSymbolName; pill: string; text: string; tint: string }
+    { label: string | Msg; icon: AppSymbolName; pill: string; text: string; tint: string }
   >
 > = {
+  connecting: { label: msg({ context: "connection status" })`Connecting`, ...UNAVAILABLE },
+  reconnecting: { label: msg({ context: "connection status" })`Reconnecting`, ...UNAVAILABLE },
+  offline: { label: msg({ context: "connection status" })`Offline`, ...UNAVAILABLE },
+  preparing: {
+    label: msg({ context: "thread status, its workspace is being set up" })`Setting up`,
+    icon: "circle.dashed",
+    pill: "bg-update",
+    text: "text-update-foreground",
+    tint: "accent-update-foreground",
+  },
   working: {
     label: "Working",
     icon: "clock",
@@ -107,6 +125,7 @@ export function TaskCard(props: {
   readonly origin?: TaskOrigin | null;
   readonly compact?: boolean;
 }) {
+  const m = useMessages();
   const threadId = ThreadId.make(props.threadId);
   const [named, own] = props.environmentIds;
   const namedShell = useThreadShell(
@@ -199,7 +218,7 @@ export function TaskCard(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${title}. ${status.label}.${context ? ` ${context}.` : ""} Open thread.`}
+      accessibilityLabel={`${title}. ${m(status.label)}.${context ? ` ${context}.` : ""} Open thread.`}
       onPress={() => props.onOpen(environmentId, props.threadId)}
       className="rounded-2xl border border-border bg-card p-4 active:opacity-80"
     >
@@ -212,7 +231,7 @@ export function TaskCard(props: {
             type="monochrome"
           />
           <Text className={`text-[13px] leading-[18px] font-t3-medium ${status.text}`}>
-            {status.label}
+            {m(status.label)}
           </Text>
         </View>
         <Text className="text-[13px] leading-[18px] text-foreground-muted">T3 task</Text>

@@ -1,15 +1,21 @@
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { createContext, use, useEffect, useState, type Dispatch, type ReactNode } from "react";
-
+import {
+  createContext,
+  use,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type ReactNode,
+} from "react";
 import { Platform } from "react-native";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import {
   isSharedSlotTab,
-  sharedSlotAbsentee,
-  workspaceHiddenNavigationTabs,
+  effectiveHiddenNavigationTabs,
   resolveSelectedNavigationTab,
 } from "./navigation-tab-order";
 import {
@@ -22,8 +28,10 @@ import {
   type WorkspaceTabsState,
 } from "./workspace-tabs-state";
 
+// The context carries no tab state, so its value survives tab switches. Every mounted tab reads it,
+// and a value that changed per switch re-rendered all of them, hidden ones included.
 export const WorkspaceTabsContext = createContext<{
-  readonly state: WorkspaceTabsState;
+  readonly stateAtom: Atom.Atom<WorkspaceTabsState>;
   readonly dispatch: Dispatch<WorkspaceTabsAction>;
   readonly isTabActive: (tab: WorkspaceTab) => boolean;
   readonly bottomClearance: number;
@@ -40,8 +48,27 @@ export const requestedWorkspaceTabAtom = Atom.make<WorkspaceTab | null>(null).pi
   Atom.withLabel("mobile:workspace-tabs:requested"),
 );
 
-export function useWorkspaceTabs() {
+const noWorkspaceTabsAtom = Atom.make<WorkspaceTabsState | null>(null);
+
+export function useWorkspaceTabControls() {
   return use(WorkspaceTabsContext);
+}
+
+/** Re-renders only when the selected value changes, unlike `useWorkspaceTabs`. */
+export function useWorkspaceTabsSelector<A>(
+  select: (state: WorkspaceTabsState) => A,
+): A | undefined {
+  const controls = use(WorkspaceTabsContext);
+  return useAtomValue(controls?.stateAtom ?? noWorkspaceTabsAtom, (state) =>
+    state === null ? undefined : select(state),
+  );
+}
+
+/** The whole tab state. Re-renders on every tab change, so tab panes use the selector instead. */
+export function useWorkspaceTabs() {
+  const controls = use(WorkspaceTabsContext);
+  const state = useWorkspaceTabsSelector((current) => current);
+  return useMemo(() => (controls && state ? { ...controls, state } : null), [controls, state]);
 }
 
 type MobilePreferencesResult = Atom.Type<typeof mobilePreferencesAtom>;
@@ -53,10 +80,12 @@ function resolveWorkspaceTabsSelection(
 ): WorkspaceTabsState {
   const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
   const order = resolveWorkspaceTabOrder(saved?.navigationTabOrder);
-  const hidden = [
-    ...workspaceHiddenNavigationTabs(saved?.hiddenNavigationTabs, Platform.OS),
-    sharedSlotAbsentee(state.selectedTab, saved?.sharedSlotTab),
-  ];
+  const hidden = effectiveHiddenNavigationTabs(
+    saved?.hiddenNavigationTabs,
+    state.selectedTab,
+    saved?.sharedSlotTab,
+    Platform.OS,
+  );
   const selected = resolveSelectedNavigationTab(order, hidden, state.selectedTab);
   return selected && selected !== state.selectedTab
     ? workspaceTabsReducer(state, { type: "select", tab: selected })
@@ -97,7 +126,8 @@ export function WorkspaceTabsProvider(props: {
   const [model] = useState(() =>
     createWorkspaceTabsModel(registry.get(requestedWorkspaceTabAtom) ?? props.initialTab),
   );
-  const state = useAtomValue(model.resolved);
+  // Keeps the tab state alive without re-rendering this provider on each change.
+  useAtomMount(model.resolved);
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const dispatch = (action: WorkspaceTabsAction) => {
     registry.set(model.stored, workspaceTabsReducer(registry.get(model.resolved), action));
@@ -115,7 +145,7 @@ export function WorkspaceTabsProvider(props: {
     registry.set(requestedWorkspaceTabAtom, null);
   }, [requested, registry, model]);
   const context = {
-    state,
+    stateAtom: model.resolved,
     dispatch,
     isTabActive: (tab: WorkspaceTab) => registry.get(model.resolved).selectedTab === tab,
     bottomClearance: 0,
