@@ -21,7 +21,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal class RajeshTelemetry(private val context: Context) : DefaultLifecycleObserver {
-  private val preferences = context.getSharedPreferences("rajesh-telemetry-v1", Context.MODE_PRIVATE)
+  private val preferences = context.getSharedPreferences(
+    "rajesh-telemetry-v1",
+    Context.MODE_PRIVATE
+  )
   private val device = preferences.getString("device", null) ?: UUID.randomUUID().toString()
   private val days = JSONObject(preferences.getString("days", "{}") ?: "{}")
   private val version = RajeshUpdate.installedVersion(context)
@@ -148,7 +151,13 @@ internal class RajeshTelemetry(private val context: Context) : DefaultLifecycleO
       rxBytes = TrafficStats.getUidRxBytes(Process.myUid()).takeIf { it >= 0 },
       txBytes = TrafficStats.getUidTxBytes(Process.myUid()).takeIf { it >= 0 },
       unplugged = power?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) == 0,
-      batteryPercent = if (scale > 0 && level in 0..scale) (100L * level + scale / 2) / scale else null,
+      batteryPercent = if (scale > 0 &&
+        level in 0..scale
+      ) {
+        (100L * level + scale / 2) / scale
+      } else {
+        null
+      },
       chargeUah = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
         .toLong().takeIf { it >= 0 },
       standbyBucket = standbyBucket
@@ -214,7 +223,11 @@ internal class RajeshTelemetry(private val context: Context) : DefaultLifecycleO
     val standbyBucket: Int?
   )
 
-  private class Interval(private val start: Sample, private val end: Sample, allowBattery: Boolean) {
+  private class Interval(
+    private val start: Sample,
+    private val end: Sample,
+    allowBattery: Boolean
+  ) {
     private val elapsedMs = end.elapsedMs - start.elapsedMs
     private val cpuMs = end.cpuMs - start.cpuMs
     private val rxBytes = delta(start.rxBytes, end.rxBytes)?.takeIf { it >= 0 }
@@ -231,8 +244,11 @@ internal class RajeshTelemetry(private val context: Context) : DefaultLifecycleO
       }
       val lower = maxOf(start.wallMs, from)
       val upper = minOf(end.wallMs, until)
-      if (upper <= lower) return null
-      return part((lower - start.wallMs).toDouble() / wallMs, (upper - start.wallMs).toDouble() / wallMs)
+      return if (upper > lower) {
+        part((lower - start.wallMs).toDouble() / wallMs, (upper - start.wallMs).toDouble() / wallMs)
+      } else {
+        null
+      }
     }
 
     private fun part(lower: Double, upper: Double): Portion {
@@ -247,7 +263,13 @@ internal class RajeshTelemetry(private val context: Context) : DefaultLifecycleO
       )
     }
 
-    private fun delta(start: Long?, end: Long?) = if (start != null && end != null) end - start else null
+    private fun delta(start: Long?, end: Long?) = if (start != null &&
+      end != null
+    ) {
+      end - start
+    } else {
+      null
+    }
   }
 
   private data class Portion(
@@ -276,7 +298,7 @@ internal class RajeshTelemetry(private val context: Context) : DefaultLifecycleO
 
   companion object {
     private const val RETENTION_DAYS = 14
-    private fun calendar(ms: Long) = Calendar.getInstance().apply { timeInMillis = ms }
+    private fun calendar(ms: Long) = Calendar.getInstance(Locale.ROOT).apply { timeInMillis = ms }
 
     private fun midnight(ms: Long) = calendar(ms).apply {
       set(Calendar.HOUR_OF_DAY, 0)
@@ -285,7 +307,9 @@ internal class RajeshTelemetry(private val context: Context) : DefaultLifecycleO
       set(Calendar.MILLISECOND, 0)
     }
 
-    private fun earliestDay(ms: Long) = midnight(ms).apply { add(Calendar.DATE, 1 - RETENTION_DAYS) }
+    private fun earliestDay(ms: Long) = midnight(ms).apply {
+      add(Calendar.DATE, 1 - RETENTION_DAYS)
+    }
 
     private fun dateKey(date: Calendar) = String.format(
       Locale.ROOT,

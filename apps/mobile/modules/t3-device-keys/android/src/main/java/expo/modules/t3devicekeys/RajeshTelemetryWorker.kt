@@ -68,7 +68,9 @@ class RajeshTelemetryWorker(context: Context, parameters: WorkerParameters) :
 
   companion object {
     private const val WORK_NAME = "rajesh-chat-telemetry"
-    private const val ENDPOINT = "https://ashanks-mac-mini.tail044b4.ts.net:4790/rajesh-chat/telemetry"
+    private const val ENDPOINT =
+      "https://ashanks-mac-mini.tail044b4.ts.net:4790/rajesh-chat/telemetry"
+
     fun enqueue(context: Context) {
       val now = System.currentTimeMillis()
       val next = uploadTime(now)
