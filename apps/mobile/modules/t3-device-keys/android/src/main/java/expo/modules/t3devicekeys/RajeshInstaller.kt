@@ -114,6 +114,7 @@ internal object RajeshInstaller {
     statusCallback(context, id, PendingIntent.FLAG_NO_CREATE)?.cancel()
     context.getSystemService(NotificationManager::class.java).cancel(CHANNEL, id)
     if (status == PackageInstaller.STATUS_SUCCESS) {
+      RajeshTelemetryInitializer.telemetry?.countUpdate("updateInstalls")
       reply?.complete(Unit)
     } else {
       val message = result.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)

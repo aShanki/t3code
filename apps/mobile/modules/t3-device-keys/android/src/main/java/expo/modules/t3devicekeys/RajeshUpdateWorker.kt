@@ -21,9 +21,9 @@ class RajeshUpdateWorker(context: Context, parameters: WorkerParameters) :
   CoroutineWorker(context, parameters) {
   override suspend fun doWork(): Result {
     val context = applicationContext
-    if (context.packageName != RajeshUpdate.PACKAGE ||
-      withContext(Dispatchers.Main) { RajeshUpdate.isForeground() }
-    ) {
+    if (context.packageName != RajeshUpdate.PACKAGE) return Result.success()
+    RajeshTelemetryInitializer.telemetry?.countUpdate("updateWorkerRuns")
+    if (withContext(Dispatchers.Main) { RajeshUpdate.isForeground() }) {
       return Result.success()
     }
     return withContext(Dispatchers.IO) {
