@@ -1,7 +1,7 @@
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type { EnvironmentId, OrchestrationV2ShellSnapshot, ThreadId } from "@t3tools/contracts";
 import {
-  subagentAwaitsUser,
+  subagentUserWait,
   type AgentAwarenessPhase,
   type SubagentRequestAwareness,
 } from "@t3tools/shared/agentAwareness";
@@ -73,15 +73,15 @@ const localAlertInputsAtom = Atom.make((get): LocalAlertInputs => {
 function childRequests(snapshot: OrchestrationV2ShellSnapshot) {
   const requests = new Map<ThreadId, SubagentRequestAwareness>();
   for (const thread of snapshot.threads) {
-    const request = thread.pendingRuntimeRequest;
-    if (thread.archivedAt !== null || request === null || !subagentAwaitsUser(thread)) continue;
+    const wait = thread.archivedAt === null ? subagentUserWait(thread) : null;
+    if (wait === null) continue;
     const root = thread.lineage.rootThreadId;
     const current = requests.get(root);
     if (current === undefined || DateTime.isGreaterThan(thread.updatedAt, current.updatedAt)) {
       requests.set(root, {
-        requestId: request.id,
+        requestId: wait.id,
         updatedAt: thread.updatedAt,
-        waitsForInput: request.kind === "user_input",
+        waitsForInput: wait.waitsForInput,
       });
     }
   }
