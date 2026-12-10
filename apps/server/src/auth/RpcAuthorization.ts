@@ -262,6 +262,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.deviceDetail]: AuthOrchestrationReadScope,
   [WS_METHODS.deviceAction]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeDeviceState]: AuthOrchestrationReadScope,
+  [WS_METHODS.subscribeFlarialFleet]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeServerConfig]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeServerLifecycle]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeAuthAccess]: AuthAccessReadScope,
@@ -353,6 +354,7 @@ const requiredScopesForRpcCall = (
   if (
     (method === WS_METHODS.deviceSimlockIdentity ||
       method === WS_METHODS.deviceEasAccount ||
+      method === WS_METHODS.deviceFleetConnection ||
       method === WS_METHODS.serverListTextGeneratorModels) &&
     containsSecretReference(payload)
   ) {

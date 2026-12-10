@@ -387,6 +387,12 @@ import {
   DeviceSimlockIdentity,
   DeviceSimlockIdentityError,
   DeviceSimlockIdentityInput,
+  FlarialFleetConnection,
+  FlarialFleetConnectionInput,
+  FlarialFleetControl,
+  FlarialFleetControlInput,
+  FlarialFleetError,
+  FlarialFleetSourceState,
   DeviceHostSummary,
   DeviceOpenInput,
   DeviceServiceState,
@@ -615,6 +621,8 @@ export const WS_METHODS = {
   deviceTestHost: "device.testHost",
   deviceEasAccount: "device.easAccount",
   deviceSimlockIdentity: "device.simlockIdentity",
+  deviceFleetConnection: "device.fleetConnection",
+  deviceFleetControl: "device.fleetControl",
   deviceOpen: "device.open",
   deviceClose: "device.close",
   deviceShutdown: "device.shutdown",
@@ -783,6 +791,7 @@ export const WS_METHODS = {
   subscribeHtmlPreviewTheme: "subscribeHtmlPreviewTheme",
   subscribeDiscoveredLocalServers: "subscribeDiscoveredLocalServers",
   subscribeDeviceState: "subscribeDeviceState",
+  subscribeFlarialFleet: "subscribeFlarialFleet",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
@@ -2259,6 +2268,25 @@ const WsDeviceSimlockIdentityRpc = Rpc.make(WS_METHODS.deviceSimlockIdentity, {
   error: Schema.Union([DeviceSimlockIdentityError, EnvironmentAuthorizationError]),
 });
 
+const WsDeviceFleetConnectionRpc = Rpc.make(WS_METHODS.deviceFleetConnection, {
+  payload: FlarialFleetConnectionInput,
+  success: FlarialFleetConnection,
+  error: Schema.Union([FlarialFleetError, EnvironmentAuthorizationError]),
+});
+
+const WsDeviceFleetControlRpc = Rpc.make(WS_METHODS.deviceFleetControl, {
+  payload: FlarialFleetControlInput,
+  success: FlarialFleetControl,
+  error: Schema.Union([FlarialFleetError, EnvironmentAuthorizationError]),
+});
+
+const WsSubscribeFlarialFleetRpc = Rpc.make(WS_METHODS.subscribeFlarialFleet, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(FlarialFleetSourceState),
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsDeviceListRpc = Rpc.make(WS_METHODS.deviceList, {
   payload: DeviceListInput,
   success: DeviceServiceState,
@@ -2937,6 +2965,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeviceTestHostRpc,
   WsDeviceEasAccountRpc,
   WsDeviceSimlockIdentityRpc,
+  WsDeviceFleetConnectionRpc,
+  WsDeviceFleetControlRpc,
+  WsSubscribeFlarialFleetRpc,
   WsDeviceOpenRpc,
   WsDeviceCloseRpc,
   WsDeviceShutdownRpc,

@@ -24,6 +24,14 @@ import {
   DeviceSimlockIdentityError,
   type DeviceSimlockIdentityInput,
   type DeviceHostConfig,
+  type AuthSessionId,
+  FlarialFleetError,
+  type FlarialFleetDeviceHostConfig,
+  type FlarialFleetConnectionInput,
+  type FlarialFleetConnection,
+  type FlarialFleetControlInput,
+  type FlarialFleetControl,
+  type FlarialFleetSourceState,
   type EasDeviceHostConfig,
   type SimlockDeviceHostConfig,
   type SshDeviceHostConfig,
@@ -61,6 +69,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -80,6 +89,7 @@ import * as DeviceHost from "./DeviceHost.ts";
 import * as SshDeviceHost from "./SshDeviceHost.ts";
 import * as EasDeviceHost from "./EasDeviceHost.ts";
 import * as SimlockDeviceHost from "./SimlockDeviceHost.ts";
+import * as FlarialFleetDeviceHost from "./FlarialFleetDeviceHost.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeExpoApi } from "./ExpoApi.ts";
 import * as Exit from "effect/Exit";
@@ -202,6 +212,17 @@ export class DeviceService extends Context.Service<
     readonly simlockIdentity: (
       input: DeviceSimlockIdentityInput,
     ) => Effect.Effect<DeviceSimlockIdentity, DeviceSimlockIdentityError>;
+    readonly fleetHost: (
+      hostId: DeviceHostId,
+    ) => Effect.Effect<FlarialFleetDeviceHost.FlarialFleetHost, FlarialFleetError>;
+    readonly fleetSources: Stream.Stream<ReadonlyArray<typeof FlarialFleetSourceState.Type>>;
+    readonly fleetConnection: (
+      input: FlarialFleetConnectionInput,
+    ) => Effect.Effect<typeof FlarialFleetConnection.Type, FlarialFleetError>;
+    readonly fleetControl: (
+      input: FlarialFleetControlInput,
+      sessionId: AuthSessionId,
+    ) => Effect.Effect<FlarialFleetControl, FlarialFleetError>;
     /**
      * The agent-device flags that reach the device: its config and session,
      * and the id agent-device selects it by, which can differ from its id here.
@@ -377,6 +398,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       supportsToolInspection: true,
       supportsEasHosts: true,
       supportsSimlockHosts: true,
+      supportsFlarialFleetHosts: true,
       hosts: initialHosts,
       hostStatus: initialSettings.enabled ? "idle" : "disabled",
       hostStatuses: {},
@@ -462,6 +484,56 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       return yield* new DeviceHostUnavailableError({ hostId: id, reason: "Unknown host." });
     }
     return host;
+  });
+
+  const fleetHost: DeviceService["Service"]["fleetHost"] = Effect.fn("DeviceService.fleetHost")(
+    function* (hostId) {
+      const host = hosts.get(hostId)?.fleet;
+      if (!host)
+        return yield* new FlarialFleetError({
+          status: 404,
+          reason: "Unknown Flarial Fleet source.",
+        });
+      const deviceSettings = yield* readDeviceSettings.pipe(
+        Effect.mapError(
+          () => new FlarialFleetError({ status: 503, reason: "Could not read device settings." }),
+        ),
+      );
+      if (!deviceSettings.enabled)
+        return yield* new FlarialFleetError({ status: 503, reason: "Device support is off." });
+      return host;
+    },
+  );
+
+  const fleetSources = Stream.fromEffectSchedule(
+    Effect.gen(function* () {
+      const enabled = yield* readDeviceSettings.pipe(
+        Effect.map((value) => value.enabled),
+        Effect.orElseSucceed(() => false),
+      );
+      if (!enabled) return [];
+      return yield* Effect.forEach(
+        [...hosts.values()].flatMap((host) =>
+          host.fleet ? [{ id: host.id, fleet: host.fleet }] : [],
+        ),
+        ({ id, fleet }) =>
+          fleet.list.pipe(
+            Effect.match({
+              onSuccess: (devices) => ({ hostId: id, devices }),
+              onFailure: (error) => ({ hostId: id, devices: [], error: error.message }),
+            }),
+          ),
+        { concurrency: 4 },
+      );
+    }),
+    Schedule.spaced("2 seconds"),
+  ).pipe(Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)));
+
+  const fleetControl: DeviceService["Service"]["fleetControl"] = Effect.fn(
+    "DeviceService.fleetControl",
+  )(function* ({ hostId, deviceId, viewerId, action }, sessionId) {
+    const host = yield* fleetHost(hostId);
+    return yield* host.control(deviceId, { sessionId, viewerId }, action);
   });
 
   interface ListingFailure {
@@ -598,6 +670,12 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       const deviceSettings = yield* readDeviceSettings;
       if (!deviceSettings.enabled || !deviceSettings.agentAccessEnabled) return null;
       const host = yield* resolveHost(hostId);
+      if (host.fleet)
+        return yield* new DeviceHostUnavailableError({
+          hostId: host.id,
+          hostLabel: host.label,
+          reason: FlarialFleetDeviceHost.fleetCliMessage,
+        });
       const summary = yield* host.summary;
       if (summary.kind === "local" && !summary.platforms.some((platform) => platform.available))
         return null;
@@ -729,6 +807,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     yield* Effect.forEach(
       hosts.values(),
       (host) => {
+        if (host.fleet) return Effect.void;
         const startedAt = listingRevisions.get(host.id) ?? 0;
         return Effect.gen(function* () {
           const ready = yield* readinessIfSupported(host.id);
@@ -786,7 +865,8 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   const retryHost: DeviceService["Service"]["retryHost"] = Effect.fn("DeviceService.retryHost")(
     function* (hostId) {
       const host = yield* resolveHost(hostId);
-      if (!(yield* readDeviceSettings).enabled) return (yield* SynchronizedRef.get(stateRef)).state;
+      if (host.fleet || !(yield* readDeviceSettings).enabled)
+        return (yield* SynchronizedRef.get(stateRef)).state;
       let agentFailed = false;
       const startedAt = listingRevisions.get(hostId) ?? 0;
       yield* Effect.gen(function* () {
@@ -956,6 +1036,12 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   const open: DeviceService["Service"]["open"] = Effect.fn("DeviceService.open")(
     function* (input, context) {
       const host = yield* resolveHost(input.hostId);
+      if (host.fleet)
+        return yield* new DeviceHostUnavailableError({
+          hostId: host.id,
+          hostLabel: host.label,
+          reason: "Open Flarial Fleet leases with the fleet viewer.",
+        });
       yield* ensurePlatform(host, input.platform);
       const ready = yield* readiness(host.id);
       let state = yield* refresh(ready);
@@ -1409,6 +1495,14 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           }),
         );
       }),
+      fleetHost,
+      fleetSources,
+      fleetControl,
+      fleetConnection: Effect.fn("DeviceService.fleetConnection")(function () {
+        return Effect.fail(
+          new FlarialFleetError({ status: 503, reason: "Flarial Fleet is unavailable." }),
+        );
+      }),
       agentTarget: Effect.fn("DeviceService.agentTarget")(function* (input) {
         const host = yield* resolveHost(input.hostId);
         const ready = yield* agentReadinessIfSupported(input.hostId);
@@ -1731,6 +1825,10 @@ export const make = Effect.gen(function* () {
     yield* Effect.context<Effect.Services<ReturnType<typeof EasDeviceHost.make>>>();
   const simlockContext =
     yield* Effect.context<Effect.Services<ReturnType<typeof SimlockDeviceHost.make>>>();
+  const fleetContext = yield* Effect.context<
+    | Effect.Services<ReturnType<typeof FlarialFleetDeviceHost.make>>
+    | Effect.Services<ReturnType<typeof FlarialFleetDeviceHost.testConnection>>
+  >();
   const simlockAgentCli = Effect.fn("DeviceService.simlockAgentCli")(
     function* (hostId: string) {
       const nodePath = yield* resolveNodeExecutable("Device automation");
@@ -1825,6 +1923,15 @@ export const make = Effect.gen(function* () {
             configured.set(host.id, { config: host, scope: hostScope });
             continue;
           }
+          if (host.kind === "flarial-fleet") {
+            const instance = yield* FlarialFleetDeviceHost.make(host).pipe(
+              Effect.provideService(Scope.Scope, hostScope),
+              Effect.provide(fleetContext),
+            );
+            hosts.set(host.id, instance);
+            configured.set(host.id, { config: host, scope: hostScope });
+            continue;
+          }
           const instance = yield* SshDeviceHost.make(
             host,
             (ready) =>
@@ -1861,11 +1968,13 @@ export const make = Effect.gen(function* () {
     readonly easDeviceHosts: ReadonlyArray<EasDeviceHostConfig>;
     readonly simlockDeviceHosts: ReadonlyArray<SimlockDeviceHostConfig>;
     readonly simlockDeviceHostsEnabled: boolean;
+    readonly flarialFleetDeviceHosts: ReadonlyArray<FlarialFleetDeviceHostConfig>;
   }): ReadonlyArray<DeviceHostConfig> => {
     const hosts: Array<DeviceHostConfig> = [...value.deviceHosts];
     for (const host of [
       ...value.easDeviceHosts,
       ...(value.simlockDeviceHostsEnabled ? value.simlockDeviceHosts : []),
+      ...value.flarialFleetDeviceHosts,
     ]) {
       if (!hosts.some((existing) => existing.id === host.id)) hosts.push(host);
     }
@@ -1971,8 +2080,25 @@ export const make = Effect.gen(function* () {
     Effect.provide(simlockContext),
   );
 
+  const fleetConnection: DeviceService["Service"]["fleetConnection"] = Effect.fn(
+    "DeviceService.fleetConnection",
+  )(function* (input) {
+    const saved = yield* settings.getSettings.pipe(
+      Effect.map((current) =>
+        current.flarialFleetDeviceHosts.find(({ id }) => id === input.hostId),
+      ),
+      Effect.mapError(
+        () => new FlarialFleetError({ status: 503, reason: "Could not read device settings." }),
+      ),
+    );
+    return yield* FlarialFleetDeviceHost.testConnection(input, saved).pipe(
+      Effect.provide(fleetContext),
+    );
+  });
+
   return {
     ...service,
+    fleetConnection,
     easAccount,
     simlockIdentity,
   };

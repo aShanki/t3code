@@ -1,12 +1,24 @@
 import { requestUrl } from "../requestUrl.ts";
 // Loopback-only hubs expose shell execution or unauthenticated actions.
 // Proxy with environment read scope for streams and operate scope for input and tuning.
-import { AuthOrchestrationReadScope, AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import {
+  AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
+  DeviceHostId,
+  DeviceId,
+  FlarialFleetError,
+  FlarialFleetInputBatch,
+  FlarialFleetViewerId,
+  type AuthSessionId,
+} from "@t3tools/contracts";
+import * as ByteSize from "effect/ByteSize";
+import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import {
+  FetchHttpClient,
   HttpClient,
   HttpClientRequest,
   HttpMethod,
@@ -21,7 +33,15 @@ import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as DeviceService from "./DeviceService.ts";
-import { repeatStillFrame } from "./mjpegStillFrame.ts";
+import { latestMjpegFrames, repeatStillFrame } from "./mjpegStillFrame.ts";
+
+const FLEET_ROUTES = {
+  "/flarial-fleet/stream": "GET",
+  "/flarial-fleet/screenshot": "GET",
+  "/flarial-fleet/input": "POST",
+} as const;
+type FleetRoute = keyof typeof FLEET_ROUTES;
+const isFleetRoute = (path: string): path is FleetRoute => Object.hasOwn(FLEET_ROUTES, path);
 
 const ALLOWED_PATHS: ReadonlyArray<RegExp> = [
   /^\/api\/devices$/,
@@ -191,6 +211,104 @@ const proxyHttp = Effect.fn("DeviceHubProxy.proxyHttp")(function* (
   });
 });
 
+const decodeFleetTarget = Schema.decodeUnknownOption(
+  Schema.Struct({
+    hostId: DeviceHostId,
+    deviceId: DeviceId.check(Schema.makeFilter((id) => id !== "." && id !== "..")),
+  }),
+);
+const decodeViewerId = Schema.decodeUnknownOption(FlarialFleetViewerId);
+const parseFleetInput = HttpServerRequest.schemaBodyJson(FlarialFleetInputBatch);
+const fleetErrorResponse = (failure: FlarialFleetError) =>
+  HttpServerResponse.jsonUnsafe(
+    { error: failure.reason },
+    { status: failure.status, headers: { "cache-control": "no-store" } },
+  );
+
+const proxyFleetStream = Effect.fn("DeviceHubProxy.proxyFleetStream")(function* (
+  upstream: { readonly url: string; readonly headers: Readonly<Record<string, string>> },
+  invalidated: Effect.Effect<void>,
+) {
+  const http = HttpClient.withScope(yield* HttpClient.HttpClient);
+  const request = HttpClientRequest.get(upstream.url).pipe(
+    HttpClientRequest.setHeaders(upstream.headers),
+  );
+  const response = yield* http.execute(request).pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+    Effect.timeoutOrElse({
+      duration: "8 seconds",
+      orElse: () =>
+        Effect.fail(
+          new FlarialFleetError({ status: 504, reason: "Flarial Fleet did not start the stream." }),
+        ),
+    }),
+    Effect.mapError((cause) =>
+      cause._tag === "FlarialFleetError"
+        ? cause
+        : new FlarialFleetError({
+            status: 502,
+            reason: "Could not reach the Flarial Fleet broker.",
+          }),
+    ),
+  );
+  const contentType = response.headers["content-type"];
+  if (response.status !== 200 || !contentType?.startsWith("multipart/x-mixed-replace")) {
+    const status = [404, 409, 423].includes(response.status) ? response.status : 502;
+    return yield* new FlarialFleetError({ status, reason: "The lease stream is unavailable." });
+  }
+  return HttpServerResponse.stream(
+    repeatStillFrame(latestMjpegFrames(response.stream)).pipe(Stream.interruptWhen(invalidated)),
+    {
+      contentType,
+      headers: { "cache-control": "no-store, no-transform", "x-content-type-options": "nosniff" },
+    },
+  );
+});
+
+const fleetRequest = Effect.fn("DeviceHubProxy.fleetRequest")(function* (
+  route: FleetRoute,
+  search: URLSearchParams,
+  sessionId: AuthSessionId,
+  invalidated: Effect.Effect<void>,
+) {
+  const target = decodeFleetTarget({
+    hostId: search.get("hostId"),
+    deviceId: search.get("device"),
+  });
+  if (Option.isNone(target))
+    return yield* new FlarialFleetError({ status: 400, reason: "Invalid Flarial Fleet lease." });
+  const { hostId, deviceId } = target.value;
+  const devices = yield* DeviceService.DeviceService;
+  const fleet = yield* devices.fleetHost(hostId);
+  if (route === "/flarial-fleet/screenshot") {
+    const { bytes, contentType } = yield* fleet.screenshot(deviceId);
+    return HttpServerResponse.uint8Array(bytes, {
+      contentType,
+      headers: { "cache-control": "no-store, no-transform", "x-content-type-options": "nosniff" },
+    });
+  }
+  const viewerId = decodeViewerId(search.get("viewer"));
+  if (Option.isNone(viewerId))
+    return yield* new FlarialFleetError({ status: 400, reason: "Invalid Flarial Fleet viewer." });
+  const viewer = { sessionId, viewerId: viewerId.value };
+  if (route === "/flarial-fleet/input") {
+    const batch = yield* parseFleetInput.pipe(
+      Effect.provideService(HttpServerRequest.MaxBodySize, ByteSize.bytes(512 * 1024)),
+      Effect.mapError(
+        () => new FlarialFleetError({ status: 400, reason: "Invalid Flarial Fleet input batch." }),
+      ),
+    );
+    yield* fleet.input(deviceId, viewer, batch);
+    return HttpServerResponse.jsonUnsafe(
+      { ok: true },
+      { headers: { "cache-control": "no-store" } },
+    );
+  }
+  const upstream = yield* fleet.stream(deviceId, search);
+  const stopped = yield* fleet.acquireViewer(deviceId, viewer);
+  return yield* proxyFleetStream(upstream, Effect.raceFirst(invalidated, stopped));
+});
+
 const handler = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const url = requestUrl(request);
@@ -199,18 +317,25 @@ const handler = Effect.gen(function* () {
   }
   const hubPath = url.value.pathname.slice(DeviceService.DEVICE_HUB_ROUTE_PREFIX.length) || "/";
   const upgrade = isWebSocketUpgrade(request);
+  const fleetRoute = isFleetRoute(hubPath) ? hubPath : null;
   const matches = (paths: ReadonlyArray<RegExp>) => paths.some((pattern) => pattern.test(hubPath));
   const allowed = upgrade
     ? matches(ALLOWED_WS_PATHS)
-    : matches(ALLOWED_PATHS) || matches(MUTABLE_PATHS);
+    : fleetRoute !== null || matches(ALLOWED_PATHS) || matches(MUTABLE_PATHS);
   if (!allowed) {
     return HttpServerResponse.text("Not Found", { status: 404 });
   }
   const readOnly = request.method === "GET" || request.method === "HEAD";
-  if (!upgrade && !matches(readOnly ? ALLOWED_PATHS : MUTABLE_PATHS)) {
+  if (
+    !upgrade &&
+    (fleetRoute
+      ? request.method !== FLEET_ROUTES[fleetRoute]
+      : !matches(readOnly ? ALLOWED_PATHS : MUTABLE_PATHS))
+  ) {
     return HttpServerResponse.text("Method Not Allowed", { status: 405 });
   }
   const controlsDevice =
+    fleetRoute === "/flarial-fleet/input" ||
     (upgrade && hubPath !== "/api/devices/ws") ||
     (!readOnly && /\/api\/(stream-(mode|settings)|fold)$/.test(hubPath));
   const session = yield* authenticateMediaRequest(
@@ -223,6 +348,16 @@ const handler = Effect.gen(function* () {
         failEnvironmentInternal("internal_error", error).pipe(Effect.ignore),
     }),
   );
+  if (fleetRoute) {
+    return yield* Effect.raceFirst(
+      fleetRequest(fleetRoute, url.value.searchParams, session.sessionId, invalidated).pipe(
+        Effect.catchTags({
+          FlarialFleetError: (failure) => Effect.succeed(fleetErrorResponse(failure)),
+        }),
+      ),
+      invalidated.pipe(Effect.as(HttpServerResponse.empty({ status: 401 }))),
+    );
+  }
   const devices = yield* DeviceService.DeviceService;
   const ready = yield* devices.currentReadiness(url.value.searchParams.get("hostId") ?? undefined);
   if (!ready) {

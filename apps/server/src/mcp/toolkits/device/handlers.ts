@@ -14,6 +14,7 @@ import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { fleetCliMessage } from "../../../device/FlarialFleetDeviceHost.ts";
 import * as DeviceService from "../../../device/DeviceService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import { threadWorkspaceRoot } from "../../../project/threadWorkspaceRoot.ts";
@@ -321,6 +322,8 @@ const handlers = {
         });
       }
       const hostId = yield* resolveHostId(state.hosts, input.hostId);
+      if (state.hosts.some((host) => host.id === hostId && host.kind === "flarial-fleet"))
+        return yield* new DeviceToolUnavailableError({ reason: fleetCliMessage });
       const target = yield* pickDevice(state, { ...input, hostId });
       // Resolve consent and agent connectivity before booting or registering a session.
       if (!(yield* devices.agentReadinessIfSupported(target.hostId))) {

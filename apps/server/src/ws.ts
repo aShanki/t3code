@@ -2078,6 +2078,55 @@ export const layerWsRpc = (
       const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       const deviceService = yield* DeviceService.DeviceService;
+      const fleetSources = () =>
+        deviceService.fleetSources.pipe(
+          Stream.mapEffect(
+            Effect.fnUntraced(function* (sources) {
+              const threadIds = [
+                ...new Set(
+                  sources.flatMap(({ devices }) =>
+                    devices.flatMap(({ threadId }) => (threadId === null ? [] : [threadId])),
+                  ),
+                ),
+              ];
+              if (threadIds.length === 0) return sources;
+              const linked = yield* threadManagement
+                .getThreadLinkMetadata(threadIds)
+                .pipe(Effect.option);
+              if (Option.isNone(linked)) return sources;
+              const threads = linked.value;
+              const projectIds = [
+                ...new Set(
+                  Object.values(threads).flatMap(({ projectId }) =>
+                    projectId === null ? [] : [projectId],
+                  ),
+                ),
+              ];
+              const projects =
+                projectIds.length === 0
+                  ? []
+                  : yield* projectStore
+                      .listShells({ projectIds })
+                      .pipe(Effect.orElseSucceed(() => []));
+              const titles = new Map(projects.map(({ id, title }) => [id, title]));
+              return sources.map((source) => ({
+                ...source,
+                devices: source.devices.map((device) => {
+                  const thread = device.threadId === null ? undefined : threads[device.threadId];
+                  if (thread === undefined) return device;
+                  const projectTitle =
+                    thread.projectId === null ? undefined : titles.get(thread.projectId);
+                  return {
+                    ...device,
+                    threadTitle: thread.title,
+                    ...(thread.projectId === null ? {} : { projectId: thread.projectId }),
+                    ...(projectTitle === undefined ? {} : { projectTitle }),
+                  };
+                }),
+              }));
+            }),
+          ),
+        );
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -4364,6 +4413,10 @@ export const layerWsRpc = (
         [WS_METHODS.deviceTestHost]: (input) => deviceService.testHost(input),
         [WS_METHODS.deviceEasAccount]: (input) => deviceService.easAccount(input),
         [WS_METHODS.deviceSimlockIdentity]: (input) => deviceService.simlockIdentity(input),
+        [WS_METHODS.deviceFleetConnection]: (input) => deviceService.fleetConnection(input),
+        [WS_METHODS.deviceFleetControl]: (input) =>
+          deviceService.fleetControl(input, currentSessionId),
+        [WS_METHODS.subscribeFlarialFleet]: () => fleetSources(),
         [WS_METHODS.deviceList]: (input) =>
           input.inspectOnly && !input.updateTool
             ? deviceService.inspect

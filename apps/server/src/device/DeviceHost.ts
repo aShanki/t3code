@@ -13,13 +13,16 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { NodeRuntimeUnavailableError } from "@t3tools/shared/nodeRuntime";
 
+import type { FlarialFleetHost } from "./FlarialFleetDeviceHost.ts";
+
 export class DeviceHostError extends Schema.TaggedError<DeviceHostError>()("DeviceHostError", {
   hostId: Schema.String,
   step: Schema.String,
+  reason: Schema.optional(Schema.String),
   cause: Schema.Defect(),
 }) {
   override get message(): string {
-    return `Device host ${this.hostId} failed while ${this.step}.`;
+    return this.reason ?? `Device host ${this.hostId} failed while ${this.step}.`;
   }
 }
 
@@ -194,6 +197,7 @@ export class DeviceHost extends Context.Service<
     /** The name errors and the Device panel show for this host. */
     readonly label: string;
     readonly summary: Effect.Effect<DeviceHostSummary>;
+    readonly fleet?: FlarialFleetHost;
     readonly inspect?: Effect.Effect<DeviceHostSummary, DeviceHostError>;
     readonly platformAvailability: (
       platform: DevicePlatform,

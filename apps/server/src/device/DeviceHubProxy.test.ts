@@ -162,6 +162,15 @@ describe("device hub proxy", () => {
     expect(finalized()).toBe(1);
   });
 
+  it("requires operate scope for Flarial Fleet input", async () => {
+    const { handler, requests } = fixture([AuthOrchestrationReadScope]);
+    const response = await handler(
+      new Request("http://t3.test/api/device-hub/flarial-fleet/input", { method: "POST" }),
+    );
+    expect(response.status).toBe(403);
+    expect(requests).toEqual([]);
+  });
+
   it.each(["/vendor/serve-sim/helper/ws"])(
     "rejects input socket %s for a read-only session",
     async (path) => {

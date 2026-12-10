@@ -45,7 +45,7 @@ const partTracker = () => {
   return {
     /** The last complete part, while the stream sits at a part boundary. */
     still: null as Part | null,
-    feed(chunk: Uint8Array) {
+    feed(chunk: Uint8Array, onPart?: (part: Part) => void) {
       if (!tracking) return;
       let rest = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
       let part: Part | undefined;
@@ -84,6 +84,7 @@ const partTracker = () => {
           break;
         }
         part = complete;
+        onPart?.(complete);
         pieces = [];
         size = 0;
         partEnd = null;
@@ -119,3 +120,18 @@ export const repeatStillFrame = <E, R>(body: Stream.Stream<Uint8Array, E, R>) =>
       });
     }),
   );
+
+/** A slow connection can skip complete broker frames while retaining valid multipart framing. */
+export const latestMjpegFrames = <E, R>(body: Stream.Stream<Uint8Array, E, R>) =>
+  Stream.suspend(() => {
+    const tracker = partTracker();
+    return body.pipe(
+      Stream.flatMap((chunk) => {
+        const parts: Part[] = [];
+        tracker.feed(chunk, (part) => parts.push(part));
+        return Stream.fromIterable(parts);
+      }),
+      Stream.buffer({ capacity: 1, strategy: "sliding" }),
+      Stream.flattenIterable,
+    );
+  });

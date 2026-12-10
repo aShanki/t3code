@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import { ThreadId, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
+import { ProjectId, ThreadId, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
 import { SettingsSecretValue } from "./settingsSecretValue.ts";
 
 export const DevicePlatform = Schema.Literals(["ios", "android"]);
@@ -97,7 +97,36 @@ export const SimlockDeviceHostConfig = Schema.Struct({
 });
 export type SimlockDeviceHostConfig = typeof SimlockDeviceHostConfig.Type;
 
-export type DeviceHostConfig = SshDeviceHostConfig | EasDeviceHostConfig | SimlockDeviceHostConfig;
+export const DEFAULT_FLARIAL_FLEET_URL = "http://100.77.1.92:8765";
+
+export const FlarialFleetBrokerUrl = TrimmedNonEmptyString.check(
+  Schema.isPattern(/^https?:\/\/[^\s/@?#]+\/?$/),
+  Schema.makeFilter((value) => {
+    try {
+      return new URL(value).origin !== "null";
+    } catch {
+      return "Enter a valid broker origin.";
+    }
+  }),
+);
+
+export const FlarialFleetDeviceHostConfig = Schema.Struct({
+  kind: Schema.Literal("flarial-fleet"),
+  id: ConfiguredDeviceHostId,
+  label: TrimmedNonEmptyString,
+  brokerUrl: FlarialFleetBrokerUrl,
+  token: SettingsSecretValue.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("")),
+    Schema.annotateKey({ settingsSecret: true }),
+  ),
+});
+export type FlarialFleetDeviceHostConfig = typeof FlarialFleetDeviceHostConfig.Type;
+
+export type DeviceHostConfig =
+  | SshDeviceHostConfig
+  | EasDeviceHostConfig
+  | SimlockDeviceHostConfig
+  | FlarialFleetDeviceHostConfig;
 
 const uniqueHostIds = Schema.makeFilter(
   (hosts: ReadonlyArray<{ readonly id: string }>) =>
@@ -116,6 +145,10 @@ export const EasDeviceHostConfigs = Schema.Array(EasDeviceHostConfig).check(uniq
 
 /** Kept apart from the other host lists for the same reason as Expo hosts. */
 export const SimlockDeviceHostConfigs = Schema.Array(SimlockDeviceHostConfig).check(uniqueHostIds);
+
+export const FlarialFleetDeviceHostConfigs = Schema.Array(FlarialFleetDeviceHostConfig).check(
+  uniqueHostIds,
+);
 
 export const DeviceEasAccountInput = Schema.Struct({
   /** A saved Expo host whose stored token is checked when no new token is given. */
@@ -172,6 +205,122 @@ export class DeviceEasAccountError extends Schema.TaggedError<DeviceEasAccountEr
 export const DeviceId = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
 export type DeviceId = typeof DeviceId.Type;
 
+export const FlarialFleetPlatform = Schema.Literals(["pc", "android"]);
+export const FlarialFleetControl = Schema.NullOr(
+  Schema.Struct({ holder: Schema.String, since: Schema.Finite }),
+);
+export type FlarialFleetControl = typeof FlarialFleetControl.Type;
+
+export const FlarialFleetLeaseState = Schema.Literals([
+  "queued",
+  "starting",
+  "active",
+  "releasing",
+]);
+export const FlarialFleetClient = Schema.Literals([
+  "FlarialV3-dll",
+  "dll-css",
+  "vanilla",
+  "android",
+]);
+
+export const FlarialFleetDevice = Schema.Struct({
+  hostId: DeviceHostId,
+  id: DeviceId,
+  platform: FlarialFleetPlatform,
+  client: FlarialFleetClient,
+  gameVersion: Schema.NullOr(Schema.String),
+  purpose: Schema.String,
+  owner: Schema.String,
+  state: FlarialFleetLeaseState,
+  expires: Schema.NullOr(Schema.Finite),
+  error: Schema.NullOr(Schema.String),
+  control: FlarialFleetControl,
+  threadId: Schema.NullOr(ThreadId),
+  threadTitle: Schema.optional(Schema.String),
+  projectId: Schema.optional(ProjectId),
+  projectTitle: Schema.optional(Schema.String),
+});
+export type FlarialFleetDevice = typeof FlarialFleetDevice.Type;
+
+export const FlarialFleetSourceState = Schema.Struct({
+  hostId: DeviceHostId,
+  devices: Schema.Array(FlarialFleetDevice),
+  error: Schema.optional(Schema.String),
+});
+
+export const FlarialFleetViewerId = Schema.String.check(Schema.isUUID());
+export const FlarialFleetControlInput = Schema.Struct({
+  hostId: DeviceHostId,
+  deviceId: DeviceId,
+  viewerId: FlarialFleetViewerId,
+  action: Schema.Literals(["take", "release"]),
+});
+export type FlarialFleetControlInput = typeof FlarialFleetControlInput.Type;
+
+export const FlarialFleetConnectionInput = Schema.Struct({
+  hostId: Schema.optional(DeviceHostId),
+  brokerUrl: FlarialFleetBrokerUrl,
+  token: Schema.optional(SettingsSecretValue),
+});
+export type FlarialFleetConnectionInput = typeof FlarialFleetConnectionInput.Type;
+
+export const FlarialFleetConnection = Schema.Struct({
+  leaseCount: Schema.Int,
+  tokenSource: Schema.Literals(["entered", "settings", "file"]),
+});
+
+export class FlarialFleetError extends Schema.TaggedError<FlarialFleetError>()(
+  "FlarialFleetError",
+  {
+    reason: Schema.String,
+    status: Schema.Int,
+  },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
+const fleetCoordinate = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
+const fleetPosition = { x: fleetCoordinate, y: fleetCoordinate };
+const fleetDelta = Schema.Int.check(Schema.isBetween({ minimum: -32767, maximum: 32767 }));
+export const FlarialFleetInputEvent = Schema.Union([
+  Schema.Struct({ t: Schema.Literal("move"), ...fleetPosition }),
+  Schema.Struct({ t: Schema.Literal("rel"), dx: fleetDelta, dy: fleetDelta }),
+  Schema.Struct({
+    t: Schema.Literal("button"),
+    b: Schema.Literals([1, 2, 3]),
+    down: Schema.Boolean,
+  }),
+  Schema.Struct({ t: Schema.Literal("wheel"), dy: fleetDelta }),
+  Schema.Struct({
+    t: Schema.Literal("key"),
+    code: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9]{1,48}$/)),
+    down: Schema.Boolean,
+  }),
+  Schema.Struct({ t: Schema.Literal("text"), text: Schema.String.check(Schema.isMaxLength(1024)) }),
+  Schema.Struct({
+    t: Schema.Literal("touch"),
+    action: Schema.Literals(["down", "move", "up"]),
+    ...fleetPosition,
+  }),
+  Schema.Struct({
+    t: Schema.Literal("button"),
+    name: Schema.Literals(["back", "home", "recents"]),
+  }),
+]);
+export type FlarialFleetInputEvent = typeof FlarialFleetInputEvent.Type;
+
+export const FLARIAL_FLEET_INPUT_BATCH_SIZE = 64;
+export const FlarialFleetInputBatch = Schema.Struct({
+  events: Schema.Array(FlarialFleetInputEvent).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(FLARIAL_FLEET_INPUT_BATCH_SIZE),
+  ),
+});
+export type FlarialFleetInputBatch = typeof FlarialFleetInputBatch.Type;
+
 export const DeviceSummary = Schema.Struct({
   hostId: DeviceHostId,
   id: DeviceId,
@@ -224,10 +373,15 @@ const SimlockDeviceHostSummary = Schema.Struct({
   ...deviceHostSummaryFields,
   kind: Schema.Literal("simlock"),
 });
+const FlarialFleetHostSummary = Schema.Struct({
+  ...deviceHostSummaryFields,
+  kind: Schema.Literal("flarial-fleet"),
+});
 export const DeviceHostSummary = Schema.Union([
   MachineDeviceHostSummary,
   EasDeviceHostSummary,
   SimlockDeviceHostSummary,
+  FlarialFleetHostSummary,
 ]);
 export type DeviceHostSummary = typeof DeviceHostSummary.Type;
 
@@ -270,6 +424,7 @@ const deviceServiceStateFields = {
   supportsEasHosts: Schema.optional(Schema.Boolean),
   /** Servers from before Simlock hosts ignore `simlockDeviceHosts`. */
   supportsSimlockHosts: Schema.optional(Schema.Boolean),
+  supportsFlarialFleetHosts: Schema.optional(Schema.Boolean),
   hostStatus: DeviceHostStatus,
   hostStatusDetail: Schema.optional(Schema.String),
   hostStatuses: DeviceHostStatuses,
@@ -294,6 +449,7 @@ const DeviceServiceStateWire = Schema.Struct({
   hosts: Schema.Array(MachineDeviceHostSummary),
   easHosts: Schema.optional(Schema.Array(EasDeviceHostSummary)),
   simlockHosts: Schema.optional(Schema.Array(SimlockDeviceHostSummary)),
+  flarialFleetHosts: Schema.optional(Schema.Array(FlarialFleetHostSummary)),
 });
 const DeviceServiceStateDecoded = Schema.Struct({
   ...deviceServiceStateFields,
@@ -307,9 +463,14 @@ export const DeviceServiceState = DeviceServiceStateWire.pipe(
       typeof DeviceServiceStateDecoded.Type,
       typeof DeviceServiceStateWire.Type
     >({
-      decode: ({ easHosts, simlockHosts, ...state }) => ({
+      decode: ({ easHosts, simlockHosts, flarialFleetHosts, ...state }) => ({
         ...state,
-        hosts: [...state.hosts, ...(easHosts ?? []), ...(simlockHosts ?? [])],
+        hosts: [
+          ...state.hosts,
+          ...(easHosts ?? []),
+          ...(simlockHosts ?? []),
+          ...(flarialFleetHosts ?? []),
+        ],
       }),
       encode: (state) => ({
         ...state,
@@ -322,6 +483,9 @@ export const DeviceServiceState = DeviceServiceStateWire.pipe(
         ),
         simlockHosts: state.hosts.filter(
           (host): host is typeof SimlockDeviceHostSummary.Type => host.kind === "simlock",
+        ),
+        flarialFleetHosts: state.hosts.filter(
+          (host): host is typeof FlarialFleetHostSummary.Type => host.kind === "flarial-fleet",
         ),
       }),
     }),
