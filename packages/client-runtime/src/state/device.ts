@@ -43,6 +43,25 @@ export function createDeviceEnvironmentAtoms<R, E>(
       tag: WS_METHODS.subscribeDeviceState,
       idleTtlMs: 30_000,
     }),
+    fleetSources: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:device:flarial-fleet",
+      tag: WS_METHODS.subscribeFlarialFleet,
+      idleTtlMs: 0,
+    }),
+    fleetControl: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:device:flarial-fleet-control",
+      tag: WS_METHODS.deviceFleetControl,
+      scheduler,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.hostId, input.deviceId]),
+      },
+    }),
+    fleetConnection: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:device:flarial-fleet-connection",
+      tag: WS_METHODS.deviceFleetConnection,
+    }),
     configure: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:device:configure",
       tag: WS_METHODS.deviceConfigure,

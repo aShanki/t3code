@@ -8,6 +8,8 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import {
   AuthSettingsWriteScope,
+  DEFAULT_FLARIAL_FLEET_URL,
+  type FlarialFleetDeviceHostConfig,
   type DevicePlatform,
   type DevicePlatformAvailability,
   type DeviceServiceState,
@@ -47,6 +49,7 @@ import {
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsSection } from "./settingsLayout";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
+import { FlarialFleetDeviceHostEditor } from "./FlarialFleetDeviceHostEditor";
 import { SimlockDeviceHostEditor } from "./SimlockDeviceHostEditor";
 import {
   newSimlockDeviceHost,
@@ -115,6 +118,12 @@ type Editing =
       /** Where the editor checks the Expo account: an environment that holds the host. */
       readonly environmentId: EnvironmentId;
     }
+  | {
+      readonly kind: "flarial-fleet";
+      readonly host: FlarialFleetDeviceHostConfig;
+      readonly environmentId: EnvironmentId;
+      readonly isNew: boolean;
+    }
   | { readonly kind: "simlock"; readonly host: SimlockDeviceHostConfig; readonly isNew: boolean };
 
 /** What a configured host is doing on one environment, when it is not simply working. */
@@ -161,6 +170,7 @@ const hostPlatforms = (state: DeviceServiceState | undefined, hostId: string) =>
 export function DeviceSourcesSettings(props: {
   readonly supportsEas: boolean;
   readonly supportsSimlock: boolean;
+  readonly supportsFlarialFleet: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -289,6 +299,28 @@ export function DeviceSourcesSettings(props: {
       remove ? gt`Expo host not removed everywhere` : gt`Expo host not saved everywhere`,
     );
     if (saved) setEditing(null);
+  };
+
+  const saveFleet = async (
+    environmentId: EnvironmentId,
+    host: FlarialFleetDeviceHostConfig,
+    remove = false,
+  ) => {
+    const member = members.find((candidate) => candidate.environmentId === environmentId);
+    if (member?.state?.supportsFlarialFleetHosts !== true) return;
+    const existing = member.settings?.flarialFleetDeviceHosts ?? [];
+    const next = existing.some((candidate) => candidate.id === host.id)
+      ? existing.flatMap((candidate) =>
+          candidate.id !== host.id ? [candidate] : remove ? [] : [host],
+        )
+      : [...existing, host];
+    if (
+      await write(
+        [{ environmentId, patch: { flarialFleetDeviceHosts: next } }],
+        gt`Could not save the Flarial Fleet source`,
+      )
+    )
+      setEditing(null);
   };
 
   const simlockEnvironments = members.map((member) => ({
@@ -565,6 +597,30 @@ export function DeviceSourcesSettings(props: {
     }
   }
 
+  for (const member of members) {
+    if (member.state?.supportsFlarialFleetHosts !== true) continue;
+    for (const host of member.settings?.flarialFleetDeviceHosts ?? []) {
+      rows.push({
+        key: `fleet:${member.environmentId}:${host.id}`,
+        shared: false,
+        title: host.label,
+        kind: "Flarial Fleet",
+        description: host.brokerUrl,
+        environments: [{ environmentId: member.environmentId, label: member.label, added: true }],
+        actions: rowActions(
+          () =>
+            setEditing({
+              kind: "flarial-fleet",
+              host,
+              isNew: false,
+              environmentId: member.environmentId,
+            }),
+          () => void saveFleet(member.environmentId, host, true),
+        ),
+      });
+    }
+  }
+
   const addMenu = (
     <Menu>
       <MenuTrigger
@@ -609,6 +665,26 @@ export function DeviceSourcesSettings(props: {
             <T>Simlock pool (alpha)</T>
           </MenuItem>
         ) : null}
+        {props.supportsFlarialFleet && primary ? (
+          <MenuItem
+            onClick={() =>
+              setEditing({
+                kind: "flarial-fleet",
+                host: {
+                  kind: "flarial-fleet",
+                  id: randomUUID(),
+                  label: gt`Flarial Fleet`,
+                  brokerUrl: DEFAULT_FLARIAL_FLEET_URL,
+                  token: "",
+                },
+                isNew: true,
+                environmentId: primary.environmentId,
+              })
+            }
+          >
+            <T>Flarial Fleet</T>
+          </MenuItem>
+        ) : null}
       </MenuPopup>
     </Menu>
   );
@@ -636,6 +712,16 @@ export function DeviceSourcesSettings(props: {
           isNew={editing.isNew}
           busy={busy}
           onSave={(host) => void saveEas(host, false, editing.isNew ? undefined : editing.host)}
+          onClose={() => setEditing(null)}
+        />
+      ) : editing?.kind === "flarial-fleet" ? (
+        <FlarialFleetDeviceHostEditor
+          key={editing.host.id}
+          environmentId={editing.environmentId}
+          host={editing.host}
+          isNew={editing.isNew}
+          busy={busy}
+          onSave={(host) => void saveFleet(editing.environmentId, host)}
           onClose={() => setEditing(null)}
         />
       ) : editing?.kind === "simlock" ? (

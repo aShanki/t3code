@@ -186,3 +186,12 @@ export const deviceSimlockIdentityCheck = createEnvironmentRpcQueryAtomFamily(
     idleTtlMs: 0,
   },
 );
+
+/** Mount only while showing the fleet list or a fleet stream. */
+export function useFlarialFleetSources(environmentId: EnvironmentId | null) {
+  const resolve = useMessages();
+  return useEnvironmentQuery(
+    environmentId === null ? null : deviceEnvironment.fleetSources({ environmentId, input: {} }),
+    resolve,
+  );
+}

@@ -2,6 +2,7 @@ import {
   CLOUD_SPEECH_LABELS,
   CloudSpeechProvider,
   EasDeviceHostConfig,
+  FlarialFleetDeviceHostConfig,
   isSecretReference,
   secretReferencesInSettings,
   type ServerSettings,
@@ -25,6 +26,7 @@ type SecretUseSettings = Pick<
   | "textGenerators"
   | "easDeviceHosts"
   | "simlockDeviceHosts"
+  | "flarialFleetDeviceHosts"
   | "cloudSpeechCredentials"
 >;
 
@@ -109,6 +111,9 @@ export function secretProviderUses(
     ),
     ...settings.easDeviceHosts.flatMap((host) =>
       uses({ settingsSchema: EasDeviceHostConfig }, `eas:${host.id}`, host.label, host),
+    ),
+    ...settings.flarialFleetDeviceHosts.flatMap((host) =>
+      uses({ settingsSchema: FlarialFleetDeviceHostConfig }, `fleet:${host.id}`, host.label, host),
     ),
     ...settings.simlockDeviceHosts.flatMap((host) =>
       uses({ settingsSchema: SimlockDeviceHostConfig }, `simlock:${host.id}`, host.label, host),

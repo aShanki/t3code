@@ -23247,5 +23247,19 @@
   "56a3cb02e961194c": "Noch keine Subagenten",
   "1108860eb12b1a2c": "Subagenten-, Pull-Request- und Änderungs-Panels proaktiv öffnen",
   "5343a6d5a58c9fee": "Aktive Subagenten und verknüpfte Pull Requests zuerst öffnen. Andernfalls „Änderungen“ bei Bearbeitungen an mindestens 3 Dateien oder 50 Zeilen öffnen.",
-  "03f05e395eb0ecad": "proaktiv automatisch öffnen subagenten agenten diff pull request pr rechter bereich agent abschluss"
+  "03f05e395eb0ecad": "proaktiv automatisch öffnen subagenten agenten diff pull request pr rechter bereich agent abschluss",
+  "52360f0882a34871": "Could not save the Flarial Fleet source",
+  "9decef6dab03ad04": "Flarial Fleet",
+  "127ec704fc96dc2e": "Flarial Fleet",
+  "5f9267ad8831f466": "Add Flarial Fleet source",
+  "78f53350c28696bf": "Edit Flarial Fleet source",
+  "b1dc6c7b0224c2e9": "Observer token",
+  "e57ad73a23248810": "Watch Minecraft leases from a Flarial Fleet broker.",
+  "12213bee093a9859": "Label",
+  "76d21b7aabfdd36d": "Broker URL",
+  "e8cea10886738dfa": "Observer token",
+  "4f113bb0bc732b3d": "Clear",
+  "5dc6933fbaa4d092": "Leave blank to use the environment server's token file for the default broker.",
+  "fc3218b755579619": "Checking connection…",
+  "3b8e997b1dba154c": "Connected to Flarial Fleet"
 }

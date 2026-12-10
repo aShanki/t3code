@@ -100,6 +100,10 @@
       "types": "./src/device/stream.ts",
       "default": "./src/device/stream.ts"
     },
+    "./device/flarial-fleet": {
+      "types": "./src/device/flarialFleet.ts",
+      "default": "./src/device/flarialFleet.ts"
+    },
     "./device/hub-access": {
       "types": "./src/device/hubAccess.ts",
       "default": "./src/device/hubAccess.ts"
