@@ -494,24 +494,13 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           status: 404,
           reason: "Unknown Flarial Fleet source.",
         });
-      const deviceSettings = yield* readDeviceSettings.pipe(
-        Effect.mapError(
-          () => new FlarialFleetError({ status: 503, reason: "Could not read device settings." }),
-        ),
-      );
-      if (!deviceSettings.enabled)
-        return yield* new FlarialFleetError({ status: 503, reason: "Device support is off." });
       return host;
     },
   );
 
+  // Configuring a fleet source is its own opt-in: leases stream through this server, not the hub.
   const fleetSources = Stream.fromEffectSchedule(
     Effect.gen(function* () {
-      const enabled = yield* readDeviceSettings.pipe(
-        Effect.map((value) => value.enabled),
-        Effect.orElseSucceed(() => false),
-      );
-      if (!enabled) return [];
       return yield* Effect.forEach(
         [...hosts.values()].flatMap((host) =>
           host.fleet ? [{ id: host.id, fleet: host.fleet }] : [],

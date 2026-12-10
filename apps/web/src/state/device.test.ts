@@ -21,31 +21,53 @@ describe("device state demand gating", () => {
       needsDeviceSetup(null, {
         enableDeviceSupport: false,
         deviceOnboardingCompleted: true,
+        flarialFleetDeviceHosts: [],
       }),
     ).toBe(true);
     expect(
       needsDeviceSetup(null, {
         enableDeviceSupport: true,
         deviceOnboardingCompleted: false,
+        flarialFleetDeviceHosts: [],
       }),
     ).toBe(true);
     expect(
       needsDeviceSetup(null, {
         enableDeviceSupport: true,
         deviceOnboardingCompleted: true,
+        flarialFleetDeviceHosts: [],
       }),
     ).toBe(false);
     expect(
       needsDeviceSetup(
-        { onboardingCompleted: true, hostStatus: "disabled" },
-        { enableDeviceSupport: true, deviceOnboardingCompleted: true },
+        { onboardingCompleted: true, hostStatus: "disabled", hosts: [] },
+        { enableDeviceSupport: true, deviceOnboardingCompleted: true, flarialFleetDeviceHosts: [] },
       ),
     ).toBe(true);
     expect(
       needsDeviceSetup(
-        { onboardingCompleted: true, hostStatus: "ready" },
-        { enableDeviceSupport: false, deviceOnboardingCompleted: false },
+        { onboardingCompleted: true, hostStatus: "ready", hosts: [] },
+        {
+          enableDeviceSupport: false,
+          deviceOnboardingCompleted: false,
+          flarialFleetDeviceHosts: [],
+        },
       ),
+    ).toBe(false);
+    expect(
+      needsDeviceSetup(null, {
+        enableDeviceSupport: false,
+        deviceOnboardingCompleted: false,
+        flarialFleetDeviceHosts: [
+          {
+            kind: "flarial-fleet",
+            id: "fleet",
+            label: "Flarial Fleet",
+            brokerUrl: "http://100.77.1.92:8765",
+            token: "",
+          },
+        ],
+      }),
     ).toBe(false);
   });
 });

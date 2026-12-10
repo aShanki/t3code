@@ -261,7 +261,8 @@ export function DevicePanel(props: {
       .map((platform) => ({ ...platform, hostId: host.id, hostLabel: host.label })),
   );
 
-  if (loaded && (!state.onboardingCompleted || hostDisabled)) {
+  // Fleet leases stream through the server, not the hub, so they never need simulator setup.
+  if (loaded && fleetHosts.length === 0 && (!state.onboardingCompleted || hostDisabled)) {
     return (
       <Dialog
         open={props.visible}

@@ -79,9 +79,18 @@ interface RightPanelActionsInput {
 }
 
 export function needsDeviceSetup(
-  loadedState: Pick<DeviceServiceState, "onboardingCompleted" | "hostStatus"> | null,
-  serverSettings: Pick<ServerSettings, "enableDeviceSupport" | "deviceOnboardingCompleted"> | null,
+  loadedState: Pick<DeviceServiceState, "onboardingCompleted" | "hostStatus" | "hosts"> | null,
+  serverSettings: Pick<
+    ServerSettings,
+    "enableDeviceSupport" | "deviceOnboardingCompleted" | "flarialFleetDeviceHosts"
+  > | null,
 ): boolean {
+  // Fleet leases stream through the server, not the hub, so they never need simulator setup.
+  const hasFleetSource =
+    loadedState !== null
+      ? loadedState.hosts.some((host) => host.kind === "flarial-fleet")
+      : (serverSettings?.flarialFleetDeviceHosts.length ?? 0) > 0;
+  if (hasFleetSource) return false;
   return loadedState !== null
     ? !loadedState.onboardingCompleted || loadedState.hostStatus === "disabled"
     : !serverSettings?.enableDeviceSupport || !serverSettings.deviceOnboardingCompleted;
