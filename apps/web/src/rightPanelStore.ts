@@ -42,12 +42,15 @@ export type PullRequestDetailTab = "summary" | "guide" | "timeline" | "code";
 
 export type FileTabMode = "preview" | "kept";
 
-export interface DeviceTabTarget {
-  hostId: string;
-  deviceId: string;
-  platform: "ios" | "android";
-  name: string;
-}
+export type DeviceTabTarget =
+  | { hostId: string; deviceId: string; platform: "ios" | "android"; name: string; source?: never }
+  | {
+      hostId: string;
+      deviceId: string;
+      platform: "pc" | "android";
+      name: string;
+      source: "flarial-fleet";
+    };
 
 export type RightPanelSurface =
   | { id: `browser:${string}`; kind: "preview"; resourceId: string }

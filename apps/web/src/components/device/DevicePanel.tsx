@@ -8,7 +8,7 @@ import type {
 import { ArrowUpRight, CircleAlert, Play, Smartphone, Square, X } from "lucide-react";
 import { useAtomMount } from "@effect/atom-react";
 import { T, useGT, Var } from "gt-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 
 import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
 import {
@@ -35,6 +35,7 @@ import {
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { DeviceLoadingView } from "./DeviceLoadingView";
+import { DeviceNotice } from "./DeviceNotice";
 import {
   DeviceSetup,
   deviceHubReadiness,
@@ -42,6 +43,7 @@ import {
   isAndroidDiscoveryUncertain,
 } from "./DeviceSetup";
 import { DeviceWorkspace } from "./DeviceWorkspace";
+import { FlarialFleetLeaseGroups } from "./FlarialFleetLeases";
 import { trackUserDeviceOpen } from "../preview/agentOpenedPreviews";
 import { PreviewPanelShell, type PreviewPanelMode } from "../preview/PreviewPanelShell";
 
@@ -113,6 +115,8 @@ export function DevicePanel(props: {
     : undefined;
 
   const grouped = groupDevices(state);
+  const fleetHosts = state.hosts.filter((host) => host.kind === "flarial-fleet");
+  const centered = grouped.length === 0 && fleetHosts.length === 0;
   const stoppable = state.devices.filter((device) => device.booted && !device.physical);
 
   const startOperation = (pending: DeviceSummary | null) => {
@@ -356,10 +360,10 @@ export function DevicePanel(props: {
               <div
                 className={cn(
                   "mx-auto flex w-full max-w-xl flex-col gap-6",
-                  grouped.length === 0 && "my-auto items-center text-center",
+                  centered && "my-auto items-center text-center",
                 )}
               >
-                {grouped.length === 0 ? (
+                {centered ? (
                   <>
                     <Smartphone className="size-6 opacity-60" />
                     <p
@@ -462,6 +466,22 @@ export function DevicePanel(props: {
                     ))}
                   </div>
                 ) : null}
+                {fleetHosts.length > 0 ? (
+                  <div className="w-full space-y-6 text-left">
+                    {props.visible ? (
+                      <FlarialFleetLeaseGroups
+                        environmentId={environmentId}
+                        threadRef={props.threadRef}
+                        hosts={fleetHosts}
+                      />
+                    ) : null}
+                    {grouped.length === 0 && hostReady ? (
+                      <p className="text-xs">
+                        <T>No simulators or emulators were found on this environment.</T>
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 {hostReady &&
                 !isAndroidDiscoveryUncertain(state) &&
                 !state.devices.some((device) => device.platform === "android") &&
@@ -475,10 +495,7 @@ export function DevicePanel(props: {
                 ) : null}
                 {loaded && !hostBusy ? (
                   <div
-                    className={cn(
-                      "flex flex-wrap gap-2",
-                      grouped.length > 0 ? "self-start" : "self-center",
-                    )}
+                    className={cn("flex flex-wrap gap-2", centered ? "self-center" : "self-start")}
                   >
                     <Button
                       variant="outline"
@@ -507,32 +524,6 @@ export function DevicePanel(props: {
         </div>
       </div>
     </PreviewPanelShell>
-  );
-}
-
-function DeviceNotice(props: { readonly onDismiss: () => void; readonly children: ReactNode }) {
-  const gt = useGT();
-  return (
-    <div
-      role="alert"
-      className="flex items-start gap-2 border-b bg-destructive/5 px-3 py-2 text-xs text-destructive"
-    >
-      <CircleAlert className="mt-1 size-3.5 shrink-0" />
-      <div
-        className="max-h-32 min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words"
-        tabIndex={0}
-      >
-        {props.children}
-      </div>
-      <Button
-        size="icon-xs"
-        variant="ghost"
-        aria-label={gt`Dismiss device error`}
-        onClick={props.onDismiss}
-      >
-        <X />
-      </Button>
-    </div>
   );
 }
 

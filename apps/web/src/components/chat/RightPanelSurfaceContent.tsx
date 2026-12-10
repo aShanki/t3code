@@ -46,6 +46,9 @@ const DiffPanel = lazy(() => import("../DiffPanel"));
 const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
+const FlarialFleetPanel = lazy(() =>
+  import("../device/FlarialFleetPanel").then((module) => ({ default: module.FlarialFleetPanel })),
+);
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 const IssueDetailPanel = lazy(() => trackRequiredChunkLoad(loadIssueDetailPanel));
@@ -292,6 +295,20 @@ export function RightPanelSurfaceContent(props: {
         />
       );
     case "device":
+      if (surface.target?.source === "flarial-fleet") {
+        return (
+          <Suspense fallback={null}>
+            <FlarialFleetPanel
+              mode="embedded"
+              threadRef={threadRef}
+              key={surface.id}
+              surface={surface}
+              target={surface.target}
+              visible={visible}
+            />
+          </Suspense>
+        );
+      }
       return (
         <Suspense fallback={null}>
           <DevicePanel

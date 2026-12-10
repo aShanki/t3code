@@ -60,6 +60,7 @@ import {
   Files,
   Globe2,
   MessagesSquare,
+  Monitor,
   Plus,
   TerminalSquare,
   Volume2Icon,
@@ -801,7 +802,9 @@ function SurfaceIcon({
     case "workflow-run":
       return <WorkflowIcon className="size-3 shrink-0" />;
     case "device":
-      return surface.target?.platform === "ios" ? (
+      return surface.target?.platform === "pc" ? (
+        <Monitor className="size-3 shrink-0" />
+      ) : surface.target?.platform === "ios" ? (
         <AppleIcon className="size-3 shrink-0" />
       ) : surface.target?.platform === "android" ? (
         <AndroidIcon className="size-3 shrink-0" />
@@ -1998,7 +2001,11 @@ function DeviceTabTooltip(props: {
       {target ? (
         <span className="text-muted-foreground">
           {host?.label ?? gt`Device host`} ·{" "}
-          {device?.version ?? (target.platform === "ios" ? "iOS" : "Android")}
+          {target.source === "flarial-fleet"
+            ? target.platform === "pc"
+              ? "PC"
+              : "Android"
+            : (device?.version ?? (target.platform === "ios" ? "iOS" : "Android"))}
         </span>
       ) : null}
     </div>

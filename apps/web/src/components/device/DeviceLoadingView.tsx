@@ -1,6 +1,6 @@
 import { useGT } from "gt-react";
 import type { ReactNode } from "react";
-import { Smartphone } from "lucide-react";
+import { Smartphone, type LucideIcon } from "lucide-react";
 
 import { Spinner } from "~/components/ui/spinner";
 
@@ -11,8 +11,10 @@ export function DeviceLoadingView(props: {
   readonly message: string;
   readonly error?: boolean;
   readonly children?: ReactNode;
+  readonly icon?: LucideIcon | undefined;
 }) {
   const gt = useGT();
+  const Icon = props.icon ?? Smartphone;
   return (
     <div
       role={props.error ? "alert" : "status"}
@@ -20,7 +22,7 @@ export function DeviceLoadingView(props: {
     >
       <div className="flex max-w-sm flex-col items-center gap-3 text-center">
         <div className="grid size-12 place-items-center rounded-xl border bg-muted/30">
-          <Smartphone className="size-6 text-muted-foreground" />
+          <Icon className="size-6 text-muted-foreground" />
         </div>
         <div className="space-y-1">
           <p className="text-sm font-medium">{props.name}</p>

@@ -299,7 +299,9 @@ export function panelSurfaceMiniPlayerSource(
   if (surface?.kind === "preview" && surface.resourceId) {
     return browserMiniPlayerSource(surface.resourceId);
   }
-  if (surface?.kind === "device" && surface.target) return { kind: "device", ...surface.target };
+  // A fleet lease's viewer gives control back when it closes, so it never floats.
+  if (surface?.kind === "device" && surface.target && surface.target.source !== "flarial-fleet")
+    return { kind: "device", ...surface.target };
   return null;
 }
 
