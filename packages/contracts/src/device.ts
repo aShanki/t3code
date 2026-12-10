@@ -217,12 +217,8 @@ export const FlarialFleetLeaseState = Schema.Literals([
   "active",
   "releasing",
 ]);
-export const FlarialFleetClient = Schema.Literals([
-  "FlarialV3-dll",
-  "dll-css",
-  "vanilla",
-  "android",
-]);
+// The broker adds client kinds over time; one unknown kind must not hide every lease.
+export const FlarialFleetClient = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
 
 export const FlarialFleetDevice = Schema.Struct({
   hostId: DeviceHostId,
