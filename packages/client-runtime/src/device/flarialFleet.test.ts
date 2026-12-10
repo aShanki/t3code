@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 
-import { createFlarialFleetInputSender } from "./flarialFleet.ts";
+import { createFlarialFleetInputSender, createMjpegFrameParser } from "./flarialFleet.ts";
 
 it("keeps one batch in flight and coalesces motion without moving it past a key transition", async () => {
   const firstResponse = Promise.withResolvers<Response>();
@@ -50,4 +50,29 @@ it("keeps one batch in flight and coalesces motion without moving it past a key 
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("splits MJPEG parts by Content-Length or JPEG markers across chunk boundaries", () => {
+  const frames: number[][] = [];
+  const parser = createMjpegFrameParser((frame) => frames.push([...frame]));
+  const encoder = new TextEncoder();
+  const bytes = (...parts: Array<string | number[]>) =>
+    Uint8Array.from(
+      parts.flatMap((part) => (typeof part === "string" ? [...encoder.encode(part)] : part)),
+    );
+  // The first body contains an end marker, which only Content-Length can step over.
+  const stream = bytes(
+    "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: 6\r\n\r\n",
+    [0xff, 0xd8, 0xff, 0xd9, 0x01, 0x02],
+    "\r\n--frame\r\nContent-Type: image/jpeg\r\n\r\n",
+    [0xff, 0xd8, 0x03, 0xff, 0xd9],
+    "\r\n",
+  );
+  for (let index = 0; index < stream.length; index += 7) {
+    parser.push(stream.subarray(index, index + 7));
+  }
+  expect(frames).toEqual([
+    [0xff, 0xd8, 0xff, 0xd9, 0x01, 0x02],
+    [0xff, 0xd8, 0x03, 0xff, 0xd9],
+  ]);
 });
