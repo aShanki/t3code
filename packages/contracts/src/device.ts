@@ -97,7 +97,7 @@ export const SimlockDeviceHostConfig = Schema.Struct({
 });
 export type SimlockDeviceHostConfig = typeof SimlockDeviceHostConfig.Type;
 
-export const DEFAULT_FLARIAL_FLEET_URL = "http://100.77.1.92:8765";
+export const DEFAULT_FLARIAL_FLEET_URL = "http://100.77.1.92:8764";
 
 export const FlarialFleetBrokerUrl = TrimmedNonEmptyString.check(
   Schema.isPattern(/^https?:\/\/[^\s/@?#]+\/?$/),

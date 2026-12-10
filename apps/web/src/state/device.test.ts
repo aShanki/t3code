@@ -63,7 +63,7 @@ describe("device state demand gating", () => {
             kind: "flarial-fleet",
             id: "fleet",
             label: "Flarial Fleet",
-            brokerUrl: "http://100.77.1.92:8765",
+            brokerUrl: "http://100.77.1.92:8764",
             token: "",
           },
         ],
