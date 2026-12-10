@@ -500,8 +500,8 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
 
   // Configuring a fleet source is its own opt-in: leases stream through this server, not the hub.
   const fleetSources = Stream.fromEffectSchedule(
-    Effect.gen(function* () {
-      return yield* Effect.forEach(
+    Effect.suspend(() =>
+      Effect.forEach(
         [...hosts.values()].flatMap((host) =>
           host.fleet ? [{ id: host.id, fleet: host.fleet }] : [],
         ),
@@ -513,8 +513,8 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
             }),
           ),
         { concurrency: 4 },
-      );
-    }),
+      ),
+    ),
     Schedule.spaced("2 seconds"),
   ).pipe(Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)));
 
