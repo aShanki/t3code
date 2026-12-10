@@ -1,5 +1,6 @@
 import type { DeviceHubAccess } from "@t3tools/client-runtime/device/hub-access";
 import { isMarked } from "@t3tools/client-runtime/errors";
+import type { FlarialFleetStreamState } from "@t3tools/client-runtime/device/flarial-fleet-stream";
 import type { DevicePlatform } from "@t3tools/contracts";
 import type { PlatformOSType } from "react-native";
 
@@ -24,6 +25,13 @@ export interface DeviceStreamConfiguration {
   };
 }
 
+export interface FleetStreamConfiguration {
+  /** From `flarialFleetDeviceUrl(access, target, "stream")`. */
+  readonly url: string;
+  readonly credentials: boolean;
+  readonly background: string;
+}
+
 export function deviceStreamBaseUrl(
   viewerPlatform: PlatformOSType,
   devicePlatform: DevicePlatform,
@@ -41,12 +49,13 @@ export function deviceStreamDocument(
   configuration: string,
   script: string,
   stoppedDetail = "Device viewer stopped unexpectedly.",
+  entry: "start" | "startFleet" = "start",
 ) {
   const safeConfiguration = configuration.replace(/</g, "\\u003c");
   const safeScript = script.replace(/<\/script/gi, "<\\/script");
   const safeStoppedDetail = JSON.stringify(stoppedDetail).replace(/</g, "\\u003c");
   const failure = `window.ReactNativeWebView.postMessage(JSON.stringify({type:"status",status:"error",detail:${safeStoppedDetail}}));`;
-  return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"></head><body><script>window.addEventListener("error",function(){${failure}});window.addEventListener("unhandledrejection",function(){${failure}});\n${safeScript}\ntry{T3DeviceStream.start(${safeConfiguration});}catch{${failure}}</script></body></html>`;
+  return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"></head><body><script>window.addEventListener("error",function(){${failure}});window.addEventListener("unhandledrejection",function(){${failure}});\n${safeScript}\ntry{T3DeviceStream.${entry}(${safeConfiguration});}catch{${failure}}</script></body></html>`;
 }
 
 export function deviceStreamMessage(data: string) {
@@ -63,6 +72,10 @@ export function deviceStreamMessage(data: string) {
     ) {
       return { type: message.type, connected: message.connected } as const;
     }
+    if (message.type === "fleet" && "state" in message) {
+      const state = fleetStreamState(message.state);
+      if (state) return { type: message.type, state } as const;
+    }
     if (
       message.type === "status" &&
       "status" in message &&
@@ -78,5 +91,28 @@ export function deviceStreamMessage(data: string) {
       } as const;
     }
   } catch {}
+  return null;
+}
+
+function fleetStreamState(value: unknown): FlarialFleetStreamState | null {
+  if (typeof value !== "object" || value === null || !("status" in value)) return null;
+  if (value.status === "connecting") return { status: "connecting" };
+  if (
+    (value.status === "streaming" || value.status === "stalled") &&
+    "width" in value &&
+    "height" in value &&
+    typeof value.width === "number" &&
+    typeof value.height === "number" &&
+    value.width > 0 &&
+    value.height > 0
+  ) {
+    return { status: value.status, width: value.width, height: value.height };
+  }
+  if (value.status === "error") {
+    const httpStatus =
+      "httpStatus" in value && typeof value.httpStatus === "number" ? value.httpStatus : null;
+    const reason = "reason" in value && typeof value.reason === "string" ? value.reason : null;
+    return { status: "error", httpStatus, reason };
+  }
   return null;
 }

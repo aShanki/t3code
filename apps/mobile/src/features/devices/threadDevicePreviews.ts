@@ -1,8 +1,24 @@
-import type { DeviceServiceState, ThreadId } from "@t3tools/contracts";
+import type {
+  DeviceServiceState,
+  FlarialFleetDevice,
+  FlarialFleetSourceState,
+  ThreadId,
+} from "@t3tools/contracts";
+
+import { fleetLeaseKey, fleetLeaseName, sortFleetLeases } from "./flarialFleetLease";
+
+/** A `deviceKey` that opens the environment's device list instead of one device. */
+export const DEVICE_LIST_KEY = "list";
 
 /** Host identity is part of the selection because Android serials repeat across hosts. */
-export function threadDevicePreviews(state: DeviceServiceState | null, threadId: ThreadId) {
-  return (state?.sessions ?? [])
+export function threadDevicePreviews(
+  state: DeviceServiceState | null,
+  threadId: ThreadId,
+  fleetSources: ReadonlyArray<typeof FlarialFleetSourceState.Type> | null = null,
+  /** A lease opened from the lease list stays selectable even when another thread owns it. */
+  extraFleetKey: string | null = null,
+) {
+  const simulators = (state?.sessions ?? [])
     .filter((session) => session.threadId === threadId)
     .map((session) => {
       const device = state?.devices.find(
@@ -10,6 +26,7 @@ export function threadDevicePreviews(state: DeviceServiceState | null, threadId:
       );
       const host = state?.hosts.find((host) => host.id === session.hostId);
       return {
+        kind: "simulator" as const,
         key: JSON.stringify([session.hostId, session.deviceId]),
         session,
         name: device?.name ?? (session.platform === "ios" ? "iOS Simulator" : "Android Emulator"),
@@ -17,6 +34,29 @@ export function threadDevicePreviews(state: DeviceServiceState | null, threadId:
         serveSimOnly: host?.kind === "simlock",
       };
     });
+  const leases = sortFleetLeases(
+    (fleetSources ?? []).flatMap((source) =>
+      source.devices.filter(
+        (lease) => lease.threadId === threadId || fleetLeaseKey(lease) === extraFleetKey,
+      ),
+    ),
+  ).map((lease) => fleetDevicePreview(lease, state));
+  return [...simulators, ...leases];
+}
+
+export function fleetDevicePreview(lease: FlarialFleetDevice, state: DeviceServiceState | null) {
+  return {
+    kind: "fleet" as const,
+    key: fleetLeaseKey(lease),
+    lease,
+    name: fleetLeaseName(lease),
+    description: [
+      lease.purpose || null,
+      state?.hosts.find((host) => host.id === lease.hostId)?.label ?? null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  };
 }
 
 export type ThreadDevicePreview = ReturnType<typeof threadDevicePreviews>[number];
@@ -27,3 +67,6 @@ export function selectedThreadDevicePreview(
 ) {
   return previews.find((preview) => preview.key === selectedKey) ?? previews[0] ?? null;
 }
+
+export const hasFleetSource = (state: DeviceServiceState | null) =>
+  state?.hosts.some((host) => host.kind === "flarial-fleet") ?? false;
