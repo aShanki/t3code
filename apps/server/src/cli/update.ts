@@ -462,6 +462,14 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   const githubToken = resolveGithubToken(input.githubToken, environment);
 
   const currentVersion = packageJson.version;
+  if (
+    currentVersion.includes("-fork.flarialfleet.") &&
+    !input.requestedVersion?.includes("-fork.flarialfleet.")
+  ) {
+    return yield* new CliUpdateError({
+      reason: "This Flarial Fleet build requires an exact Flarial Fleet update version.",
+    });
+  }
   const channel = input.channel ?? cliReleaseChannelOf(currentVersion);
   const refusal = managedUpdateRefusal(
     policy.document,

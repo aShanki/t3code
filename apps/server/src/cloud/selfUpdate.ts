@@ -172,6 +172,12 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const update: ServerSelfUpdate["Service"]["update"] = Effect.fn(
     "cloud.server_self_update.update",
   )(function* (input, reportProgress = () => Effect.void, onHandoffAccepted = () => Effect.void) {
+    if (
+      packageJson.version.includes("-fork.flarialfleet.") &&
+      !input.targetVersion.includes("-fork.flarialfleet.")
+    ) {
+      return yield* failWith("This Flarial Fleet build only accepts Flarial Fleet server updates.");
+    }
     const policyRefusal = managedUpdateRefusal(
       policy.document,
       capability === "boot-service" ? cliReleaseChannelOf(input.targetVersion.trim()) : undefined,
