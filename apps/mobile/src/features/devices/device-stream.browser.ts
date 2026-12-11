@@ -14,6 +14,7 @@ declare global {
 
 let activeClient: ReturnType<typeof createDeviceStreamClient> | null = null;
 let closeFleetStream: (() => void) | null = null;
+let fleetGeneration = 0;
 
 // The WebView has no catalogs: status details leave marked, and React Native resolves them.
 const keepMarked = ((message: string) => message) as NonNullable<
@@ -23,6 +24,7 @@ const keepMarked = ((message: string) => message) as NonNullable<
 export function stop() {
   activeClient?.stop();
   activeClient = null;
+  fleetGeneration++;
   closeFleetStream?.();
   closeFleetStream = null;
 }
@@ -221,14 +223,15 @@ export function startFleet(configuration: FleetStreamConfiguration) {
     pointerEvents: "none",
   });
   document.body.replaceChildren(canvas);
-  const close = openFlarialFleetStream({
+  // The stream reports "connecting" before it returns, so the guard reads a generation, not `close`.
+  const generation = ++fleetGeneration;
+  closeFleetStream = openFlarialFleetStream({
     url: configuration.url,
     credentials: configuration.credentials,
     canvas,
     onState: (state) => {
-      if (closeFleetStream === close) post({ type: "fleet", state });
+      if (generation === fleetGeneration) post({ type: "fleet", state });
     },
   });
-  closeFleetStream = close;
   window.addEventListener("pagehide", stop, { once: true });
 }
