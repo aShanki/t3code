@@ -482,8 +482,11 @@ function ThreadDetailBody(
   const openInspector = useOpenThreadInspector();
   const { session: voiceInputSession } = useGlobalVoiceInput();
   const reportedModelSelection = useThreadReportedModelSelection(props.selectedThreadDetailRef);
+  // Fleet leases stream through the server, not the hub, so a fleet source is its own opt-in.
   const deviceSupportEnabled =
-    !props.draftMode && props.serverConfig?.settings.enableDeviceSupport === true;
+    !props.draftMode &&
+    (props.serverConfig?.settings.enableDeviceSupport === true ||
+      (props.serverConfig?.settings.flarialFleetDeviceHosts.length ?? 0) > 0);
   const devicePreviewCount = useThreadDevicePreviewCount({
     environmentId: props.environmentId,
     threadId: props.selectedThread.id,

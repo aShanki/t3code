@@ -1,12 +1,16 @@
 import { createDeviceEnvironmentAtoms } from "@t3tools/client-runtime/state/device";
-import { resolveDeviceHubAccess } from "@t3tools/client-runtime/state/deviceHubAccess";
+import {
+  resolveDeviceHubAccess,
+  type DeviceHubAccess,
+} from "@t3tools/client-runtime/state/deviceHubAccess";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { useAtomValue } from "@effect/atom-react";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { appAtomRegistry } from "./atom-registry";
 import { useEnvironmentQuery } from "./query";
 import { environmentSession, usePreparedConnection } from "./session";
 
@@ -20,13 +24,24 @@ const threadDevicePreviewCountAtom = Atom.family((key: string) => {
       get(deviceEnvironment.state({ environmentId, input: {} })),
       () => null,
     );
-    return (state?.sessions ?? []).filter((session) => session.threadId === threadId).length;
+    const sessions = (state?.sessions ?? []).filter((session) => session.threadId === threadId);
+    // The fleet list polls its broker, so only environments with a fleet source subscribe.
+    const fleet = state?.hosts.some((host) => host.kind === "flarial-fleet")
+      ? AsyncResult.getOrElse(
+          get(deviceEnvironment.fleetSources({ environmentId, input: {} })),
+          () => [],
+        )
+      : [];
+    const leases = fleet.flatMap((source) =>
+      source.devices.filter((lease) => lease.threadId === threadId),
+    );
+    return sessions.length + leases.length;
   });
 });
 
 const noDevicePreviewsAtom = Atom.make(0);
 
-/** How many device previews belong to the thread. */
+/** How many device previews and Flarial Fleet leases belong to the thread. */
 export function useThreadDevicePreviewCount(input: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -56,6 +71,23 @@ const deviceHubAccessAtom = Atom.family((environmentId: EnvironmentId) =>
       .pipe(Atom.withLabel(`mobile-device-hub-access:${environmentId}`)),
   ),
 );
+
+/** Mints a fresh hub ticket for a request that failed with 401. Resolves null on failure. */
+export function renewDeviceHubAccess(
+  environmentId: EnvironmentId,
+  hostId: string,
+  viewer: string,
+): Promise<DeviceHubAccess | null> {
+  const atom = deviceHubAccessAtom(environmentId)(viewer);
+  appAtomRegistry.refresh(atom);
+  return Effect.runPromise(
+    AtomRegistry.getResult(appAtomRegistry, atom, { suspendOnWaiting: true }).pipe(
+      Effect.map((access) => ({ ...access, query: { ...access.query, hostId } })),
+      Effect.timeout("10 seconds"),
+      Effect.orElseSucceed(() => null),
+    ),
+  );
+}
 
 export function useDeviceHubAccess(environmentId: EnvironmentId, hostId: string, viewer: string) {
   const prepared = usePreparedConnection(environmentId);

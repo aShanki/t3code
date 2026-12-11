@@ -1,9 +1,10 @@
+import { openFlarialFleetStream } from "@t3tools/client-runtime/device/flarial-fleet-stream";
 import {
   createDeviceStreamClient,
   type DeviceScreenSize,
 } from "@t3tools/client-runtime/device/stream";
 
-import type { DeviceStreamConfiguration } from "./device-stream-document";
+import type { DeviceStreamConfiguration, FleetStreamConfiguration } from "./device-stream-document";
 
 declare global {
   interface Window {
@@ -12,6 +13,8 @@ declare global {
 }
 
 let activeClient: ReturnType<typeof createDeviceStreamClient> | null = null;
+let closeFleetStream: (() => void) | null = null;
+let fleetGeneration = 0;
 
 // The WebView has no catalogs: status details leave marked, and React Native resolves them.
 const keepMarked = ((message: string) => message) as NonNullable<
@@ -21,6 +24,9 @@ const keepMarked = ((message: string) => message) as NonNullable<
 export function stop() {
   activeClient?.stop();
   activeClient = null;
+  fleetGeneration++;
+  closeFleetStream?.();
+  closeFleetStream = null;
 }
 
 export function command(button: "home" | "back" | "appSwitcher" | "rotate") {
@@ -192,4 +198,40 @@ export function start(configuration: DeviceStreamConfiguration) {
   window.addEventListener("pagehide", stop, { once: true });
   post({ type: "input", connected: false });
   client.start();
+}
+
+/** Draws a Flarial Fleet lease's MJPEG stream. React Native sizes the WebView to the frame and owns input. */
+export function startFleet(configuration: FleetStreamConfiguration) {
+  stop();
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- The native WebView bridge takes one string.
+  const post = (message: object) => window.ReactNativeWebView.postMessage(JSON.stringify(message));
+  Object.assign(document.documentElement.style, { height: "100%", overflow: "hidden" });
+  Object.assign(document.body.style, {
+    margin: "0",
+    height: "100%",
+    overflow: "hidden",
+    background: configuration.background,
+  });
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-hidden", "true");
+  Object.assign(canvas.style, {
+    position: "fixed",
+    inset: "0",
+    width: "100%",
+    height: "100%",
+    objectFit: "contain",
+    pointerEvents: "none",
+  });
+  document.body.replaceChildren(canvas);
+  // The stream reports "connecting" before it returns, so the guard reads a generation, not `close`.
+  const generation = ++fleetGeneration;
+  closeFleetStream = openFlarialFleetStream({
+    url: configuration.url,
+    credentials: configuration.credentials,
+    canvas,
+    onState: (state) => {
+      if (generation === fleetGeneration) post({ type: "fleet", state });
+    },
+  });
+  window.addEventListener("pagehide", stop, { once: true });
 }

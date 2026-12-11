@@ -1,7 +1,7 @@
 import { useRoute } from "@react-navigation/native";
-import { useGT, useMessages } from "gt-react-native";
+import { part, plural, useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 
@@ -25,6 +25,7 @@ import {
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
 import { threadReturnTab } from "./thread-route-state";
+import { useThreadDevicesEntry } from "../devices/useThreadDevicesEntry";
 
 export function ThreadHeader(props: {
   readonly title: string;
@@ -53,6 +54,12 @@ export function ThreadHeader(props: {
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const agentsVisible = props.inspectorMode === "agents" && panes.auxiliaryPaneVisible;
+  const devices = useThreadDevicesEntry({
+    environmentId,
+    threadId: ThreadId.make(String(props.gitControls.threadId)),
+    hasThread: !props.draft && props.gitControls.hasThread !== false,
+    settings: serverConfig?.settings,
+  });
   const actions: AppBarAction[] = [];
   if (props.hasSubagents && props.onOpenAgentsInspector) {
     actions.push({
@@ -93,7 +100,40 @@ export function ThreadHeader(props: {
       },
     });
   }
-  const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
+  if (devices) {
+    actions.push({
+      accessibilityLabel: gt`${plural(
+        { count: devices.count },
+        {
+          "=0": "Devices",
+          "=1": "Devices, one open",
+          other: part`Devices, ${{ count: devices.count }} open`,
+        },
+      )}`,
+      icon: "iphone",
+      separateBackground: false,
+      onPress: devices.open,
+    });
+  }
+  // Devices takes the git button's place; git controls move into the terminal menu.
+  const folded =
+    devices && gitMenu && terminalMenu
+      ? {
+          ...terminalMenu,
+          items: [
+            ...terminalMenu.items,
+            {
+              id: "git",
+              title: gitMenu.title,
+              icon: typeof gitMenu.icon === "string" ? gitMenu.icon : undefined,
+              items: gitMenu.items,
+            },
+          ],
+        }
+      : null;
+  const menus = (folded ? [folded] : [gitMenu, terminalMenu]).filter(
+    (menu): menu is AppBarMenu => menu !== null,
+  );
 
   return (
     <AppBar

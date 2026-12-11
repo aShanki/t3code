@@ -39,13 +39,21 @@ import { deviceEnvironment, useDeviceHubAccess } from "../../state/device";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { DeviceListView } from "./DeviceListView";
 import { DeviceStreamWebView, type DeviceStreamRef } from "./DeviceStreamWebView";
+import { FlarialFleetViewer } from "./FlarialFleetViewer";
+import { fleetLeaseDetail, fleetControlLabel, useFleetClock } from "./flarialFleetLease";
 import {
+  DEVICE_LIST_KEY,
+  hasFleetSource,
   selectedThreadDevicePreview,
   threadDevicePreviews,
   type ThreadDevicePreview,
 } from "./threadDevicePreviews";
 import { createShakeDetector } from "./shakeDetector";
+
+/** Height of the floating top controls, which the stream otherwise sits under. */
+const TOP_CONTROLS_HEIGHT = 60;
 
 const OVERLAY_ENTERING = FadeIn.duration(160).reduceMotion(ReduceMotion.System);
 const OVERLAY_EXITING = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
@@ -98,7 +106,14 @@ export function DevicePreviewScreen({
   const { themeVariables } = useAppearancePreferences();
   const focused = useIsFocused();
   const foreground = useAppForeground();
-  const [selectedKey, setSelectedKey] = useState<string | null>(initialDeviceKey ?? null);
+  const startsWithList = initialDeviceKey === DEVICE_LIST_KEY;
+  const now = useFleetClock();
+  const [selectedKey, setSelectedKey] = useState<string | null>(
+    startsWithList ? null : (initialDeviceKey ?? null),
+  );
+  const [listChosen, setListChosen] = useState(startsWithList);
+  // Once the list has been shown, leaving a device goes back to it instead of closing.
+  const [listVisited, setListVisited] = useState(startsWithList);
   const [inputConnected, setInputConnected] = useState(false);
   const gt = useGT();
   const [streamAttempt, setStreamAttempt] = useState(0);
@@ -108,16 +123,43 @@ export function DevicePreviewScreen({
   const shutdown = useAtomCommand(deviceEnvironment.shutdown, { reportFailure: false });
   const streamRef = useRef<DeviceStreamRef>(null);
   const state = useEnvironmentQuery(deviceEnvironment.state({ environmentId, input: {} }));
-  const previews = threadDevicePreviews(state.data, threadId);
-  const preview = selectedThreadDevicePreview(previews, selectedKey);
+  // The fleet list polls its broker, so it is read only while this screen is on screen.
+  const hasFleet = hasFleetSource(state.data);
+  const fleet = useEnvironmentQuery(
+    hasFleet && focused && foreground
+      ? deviceEnvironment.fleetSources({ environmentId, input: {} })
+      : null,
+  );
+  // Paused in the background, the lease list is unknown rather than empty.
+  const fleetReady = !hasFleet || fleet.data !== null || fleet.error !== null;
+  const loaded = state.data !== null && fleetReady;
+  const devicePreviews = threadDevicePreviews(state.data, threadId, fleet.data, selectedKey);
+  const showingList = listChosen || (listVisited && loaded && devicePreviews.length === 0);
+  const previews = showingList
+    ? threadDevicePreviews(state.data, threadId, fleet.data)
+    : devicePreviews;
+  const preview = showingList ? null : selectedThreadDevicePreview(previews, selectedKey);
+  const fleetPreview = preview?.kind === "fleet" ? preview : null;
+  const simulatorPreview = preview?.kind === "simulator" ? preview : null;
+  const showList = () => {
+    setListChosen(true);
+    setListVisited(true);
+    setInputConnected(false);
+    setControlsVisible(true);
+  };
+  const selectDevice = (key: string) => {
+    setSelectedKey(key);
+    setListChosen(false);
+  };
+  const topInset = embedded ? 0 : Math.max(insets.top, 12) + TOP_CONTROLS_HEIGHT;
   const onInputConnected = async (connected: boolean) => {
     setInputConnected(connected);
     if (!connected) setControlsVisible(true);
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the focused route through the navigator once the thread has no device previews
   useEffect(() => {
-    if (focused && state.data !== null && previews.length === 0) onClose();
-  }, [focused, state.data, previews.length, onClose]);
+    if (focused && !listVisited && loaded && previews.length === 0) onClose();
+  }, [focused, listVisited, loaded, previews.length, onClose]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the Accelerometer while focused to toggle controls on a shake
   useEffect(() => {
     if (!focused || !foreground || embedded) return;
@@ -134,16 +176,20 @@ export function DevicePreviewScreen({
     setControlsVisible(true);
     return true;
   });
+  useHardwareBack(controlsVisible && !showingList && listVisited, () => {
+    showList();
+    return true;
+  });
 
   const shutDownDevice = async () => {
-    if (!preview || shuttingDown) return;
+    if (!simulatorPreview || shuttingDown) return;
     setShuttingDown(true);
     const result = await shutdown({
       environmentId,
       input: {
-        hostId: preview.session.hostId,
-        deviceId: preview.session.deviceId,
-        platform: preview.session.platform,
+        hostId: simulatorPreview.session.hostId,
+        deviceId: simulatorPreview.session.deviceId,
+        platform: simulatorPreview.session.platform,
       },
     }).finally(() => setShuttingDown(false));
     if (result._tag === "Failure") {
@@ -151,8 +197,45 @@ export function DevicePreviewScreen({
     }
   };
 
-  const controls: AppBarMenuItem[] = [
-    ...(state.data?.hosts
+  const listItem: AppBarMenuItem = {
+    id: "all-devices",
+    title: gt`All devices`,
+    icon: "square.grid.2x2",
+    onPress: showList,
+  };
+  const fleetControls: AppBarMenuItem[] = fleetPreview
+    ? [
+        {
+          id: "reload",
+          title: gt`Reload stream`,
+          icon: "arrow.clockwise" as const,
+          onPress: () => setStreamAttempt((attempt) => attempt + 1),
+        },
+        {
+          id: "lease-info",
+          title: gt`About this lease`,
+          icon: "info.circle",
+          onPress: () =>
+            Dialog.alert(
+              fleetPreview.name,
+              [
+                fleetLeaseDetail(fleetPreview.lease, now, m),
+                fleetControlLabel(fleetPreview.lease, false, m),
+                fleetPreview.lease.error,
+                m(
+                  msg(
+                    "Watching does not affect the agent. Agents drive this lease with the flarial-fleet CLI.",
+                  ),
+                ),
+              ]
+                .filter(Boolean)
+                .join("\n\n"),
+            ),
+        },
+      ]
+    : [];
+  const hostControls: AppBarMenuItem[] =
+    state.data?.hosts
       .filter(
         (host) =>
           state.data?.supportsHostRetry && state.data.hostStatuses[host.id]?.status === "failed",
@@ -164,7 +247,10 @@ export function DevicePreviewScreen({
         onPress: () => {
           void retryHost({ environmentId, input: { retryHostId: host.id } });
         },
-      })) ?? []),
+      })) ?? [];
+  const hasMenu = !showingList || hostControls.length > 0;
+  const simulatorControls: AppBarMenuItem[] = [
+    ...hostControls,
     ...(state.data?.supportsToolInspection
       ? [
           {
@@ -187,18 +273,18 @@ export function DevicePreviewScreen({
           m(deviceToolUpdateOwnership) +
             "\n\n" +
             deviceToolUpdatePolicy(
-              state.data?.hosts.find((host) => host.id === preview?.session.hostId)?.tools,
+              state.data?.hosts.find((host) => host.id === simulatorPreview?.session.hostId)?.tools,
               m,
             ) +
             "\n\n" +
             deviceToolVersionLabels(
-              state.data?.hosts.find((host) => host.id === preview?.session.hostId)?.tools,
+              state.data?.hosts.find((host) => host.id === simulatorPreview?.session.hostId)?.tools,
               m,
             ).join("\n") +
             "\n" +
-            (state.data?.hosts.find((host) => host.id === preview?.session.hostId)
+            (state.data?.hosts.find((host) => host.id === simulatorPreview?.session.hostId)
               ?.toolInspectionError ??
-              state.data?.hostStatuses[preview?.session.hostId ?? ""]?.detail ??
+              state.data?.hostStatuses[simulatorPreview?.session.hostId ?? ""]?.detail ??
               ""),
         ),
     },
@@ -206,13 +292,13 @@ export function DevicePreviewScreen({
       id: "reload",
       title: gt`Reload stream`,
       icon: "arrow.clockwise" as const,
-      disabled: !preview || shuttingDown,
+      disabled: !simulatorPreview || shuttingDown,
       onPress: () => {
         setInputConnected(false);
         setStreamAttempt((attempt) => attempt + 1);
       },
     },
-    ...(preview?.session.platform === "android"
+    ...(simulatorPreview?.session.platform === "android"
       ? [
           {
             id: "back",
@@ -230,7 +316,7 @@ export function DevicePreviewScreen({
       disabled: !inputConnected,
       onPress: () => streamRef.current?.appSwitcher(),
     },
-    ...(preview?.session.platform === "ios"
+    ...(simulatorPreview?.session.platform === "ios"
       ? [
           {
             id: "rotate",
@@ -245,13 +331,16 @@ export function DevicePreviewScreen({
       id: "shutdown",
       title: shuttingDown ? gt`Shutting down…` : gt`Shut down device`,
       icon: "power",
-      disabled: !preview || shuttingDown,
+      disabled: !simulatorPreview || shuttingDown,
       onPress: () => void shutDownDevice(),
     },
   ];
+  const controls = showingList
+    ? hostControls
+    : [listItem, ...(fleetPreview ? fleetControls : simulatorControls)];
   const pressHome = () => streamRef.current?.home();
   const menuItems: AppBarMenuItem[] = [
-    ...(previews.length > 1
+    ...(previews.length > 1 && !showingList
       ? [
           {
             id: "devices",
@@ -262,7 +351,7 @@ export function DevicePreviewScreen({
               title: device.name,
               subtitle: device.description,
               selected: device.key === preview?.key,
-              onPress: () => setSelectedKey(device.key),
+              onPress: () => selectDevice(device.key),
             })),
           },
         ]
@@ -276,28 +365,71 @@ export function DevicePreviewScreen({
           <AppBar
             title={preview?.name ?? gt({ context: "screen title" })`Devices`}
             actions={[
-              {
-                accessibilityLabel: gt({ context: "device home button" })`Home`,
-                icon: "house",
-                disabled: !inputConnected,
-                onPress: pressHome,
-              },
+              ...(simulatorPreview
+                ? [
+                    {
+                      accessibilityLabel: gt({ context: "device home button" })`Home`,
+                      icon: "house" as const,
+                      disabled: !inputConnected,
+                      onPress: pressHome,
+                    },
+                  ]
+                : []),
               {
                 accessibilityLabel: gt`Maximize device`,
                 icon: "arrow.up.left.and.arrow.down.right",
-                onPress: () => onMaximize(preview?.key ?? null),
+                onPress: () => onMaximize(showingList ? DEVICE_LIST_KEY : (preview?.key ?? null)),
               },
             ]}
-            menus={[{ title: gt`Device options`, icon: "ellipsis", items: menuItems }]}
+            menus={
+              hasMenu ? [{ title: gt`Device options`, icon: "ellipsis", items: menuItems }] : []
+            }
           />
           <View style={{ height: barOverlap }} />
         </>
       ) : null}
-      {preview && focused && foreground ? (
-        <OpenDevicePreview
-          key={`${preview.key}:${streamAttempt}`}
+      {showingList ? (
+        <DeviceListView
           environmentId={environmentId}
-          preview={preview}
+          threadId={threadId}
+          state={state.data}
+          stateError={state.error}
+          fleetSources={fleet.data}
+          fleetError={fleet.error}
+          previews={previews}
+          topInset={topInset}
+          bottomInset={embedded ? 0 : insets.bottom}
+          onSelect={selectDevice}
+        />
+      ) : fleetPreview && focused && foreground ? (
+        fleetPreview.lease.state === "active" ? (
+          <FlarialFleetViewer
+            key={`${fleetPreview.key}:${streamAttempt}`}
+            environmentId={environmentId}
+            lease={fleetPreview.lease}
+            name={fleetPreview.name}
+            topInset={topInset}
+          />
+        ) : (
+          <View className="flex-1 items-center justify-center gap-4 px-6">
+            {fleetPreview.lease.error === null && fleetPreview.lease.state !== "releasing" ? (
+              <AppActivityIndicator color={themeVariables["--color-icon"]} />
+            ) : null}
+            <AppText selectable className="text-center text-sm text-foreground-muted">
+              {fleetPreview.lease.error ??
+                (fleetPreview.lease.state === "releasing"
+                  ? gt`This lease is ending.`
+                  : fleetPreview.lease.state === "starting"
+                    ? gt`Starting the machine. The live screen opens when it is ready.`
+                    : gt`Waiting for a free machine. The live screen opens when the lease starts.`)}
+            </AppText>
+          </View>
+        )
+      ) : simulatorPreview && focused && foreground ? (
+        <OpenDevicePreview
+          key={`${simulatorPreview.key}:${streamAttempt}`}
+          environmentId={environmentId}
+          preview={simulatorPreview}
           streamRef={streamRef}
           onInputConnected={onInputConnected}
         />
@@ -333,17 +465,27 @@ export function DevicePreviewScreen({
           ) : null}
           <View className="px-3" style={{ paddingTop: Math.max(insets.top, 12) }}>
             <GlassSurface className="flex-row items-center gap-1 p-1">
-              <SheetCloseButton accessibilityLabel={gt`Close device preview`} onClose={onClose} />
+              {listVisited && !showingList ? (
+                <ControlPill
+                  accessibilityLabel={gt`All devices`}
+                  icon="chevron.left"
+                  onPress={showList}
+                />
+              ) : (
+                <SheetCloseButton accessibilityLabel={gt`Close device preview`} onClose={onClose} />
+              )}
               <AppText numberOfLines={1} className="flex-1 text-center font-t3-medium text-base">
                 {preview?.name ?? gt({ context: "screen title" })`Devices`}
               </AppText>
-              <ControlPill
-                accessibilityLabel={gt({ context: "device home button" })`Home`}
-                icon="house"
-                disabled={!inputConnected}
-                onPress={pressHome}
-              />
-              <DeviceOptionsMenu items={menuItems} />
+              {simulatorPreview ? (
+                <ControlPill
+                  accessibilityLabel={gt({ context: "device home button" })`Home`}
+                  icon="house"
+                  disabled={!inputConnected}
+                  onPress={pressHome}
+                />
+              ) : null}
+              {hasMenu ? <DeviceOptionsMenu items={menuItems} /> : <View className="size-11" />}
             </GlassSurface>
           </View>
         </Animated.View>
@@ -394,7 +536,7 @@ function OpenDevicePreview({
   onInputConnected,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly preview: ThreadDevicePreview;
+  readonly preview: Extract<ThreadDevicePreview, { kind: "simulator" }>;
   readonly streamRef: RefObject<DeviceStreamRef | null>;
   readonly onInputConnected: (connected: boolean) => Promise<void>;
 }) {
