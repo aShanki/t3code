@@ -18,7 +18,6 @@ import {
 } from "@t3tools/client-runtime/host-pressure-dismissals";
 import {
   EnvironmentId,
-  ProjectId,
   ScheduledTaskId,
   ThreadId,
   IssueInvolvement,
