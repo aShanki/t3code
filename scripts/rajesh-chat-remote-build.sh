@@ -90,7 +90,7 @@ trap 'exit 143' TERM
 SECONDS=0
 "${runner[@]}" vp env use "$(jq -r '.engines.node' package.json)"
 "${runner[@]}" vp install --frozen-lockfile
-"${runner[@]}" vp run --filter @t3tools/mobile typecheck
+"${runner[@]}" ./node_modules/.bin/effect-tsgo tsrs --noEmit -p apps/mobile/tsconfig.json
 "${runner[@]}" vp test run apps/mobile/src/features/assistant-chat apps/mobile/src/features/updates \
   apps/mobile/src/features/agent-awareness apps/mobile/src/features/layout/workspace
 "${runner[@]}" node --test scripts/rajesh-telemetry-receiver.test.mjs

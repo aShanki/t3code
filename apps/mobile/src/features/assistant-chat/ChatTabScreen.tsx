@@ -84,8 +84,15 @@ export function ChatTabScreen() {
       </View>
     );
   }
-  if (rajesh !== null)
-    return <RajeshChatScreen key={rajesh.baseUrl + rajesh.taskKey} chat={rajesh} />;
+  if (rajesh !== null) {
+    return (
+      <RajeshChatScreen
+        key={rajesh.baseUrl + rajesh.taskKey}
+        chat={rajesh}
+        hidden={!chatTabSelected}
+      />
+    );
+  }
   if (chat === null && !useT3Thread) {
     return (
       <View className="flex-1 bg-screen">

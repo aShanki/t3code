@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useAtomValue } from "@effect/atom-react";
+import { useMessages } from "gt-react-native";
 import { Directory, File } from "expo-file-system";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
@@ -46,14 +47,13 @@ import {
   type ComposerMediaSource,
   type DraftComposerAttachment,
 } from "../../../lib/composerImages";
+import { loadResizeImageAttachments } from "../../../state/preferences";
 import { releaseUnusedComposerAttachmentFiles } from "../../../state/use-composer-drafts";
 import { ComposerAttachmentButton } from "../../threads/ComposerAttachmentButton";
 import {
-  ComposerDictationCancelAction,
+  ComposerDictationButton,
   ComposerDictationError,
-  ComposerDictationPrimaryAction,
-  ComposerDictationStartAction,
-  ComposerDictationStatus,
+  VoiceWaveform,
 } from "../../voice-input/ComposerDictationControl";
 import { useVoiceInputController } from "../../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../../voice-input/voiceInputPresentation";
@@ -63,6 +63,7 @@ import { appAtomRegistry } from "../../../state/atom-registry";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import type { RajeshChat } from "../../../persistence/mobile-preferences";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
+import { requestedWorkspaceTabAtom } from "../../layout/workspace/WorkspaceTabsContext";
 import { useMarkdownStyles } from "../../threads/ThreadFeed";
 import { useSetRajeshChat } from "../assistant-chat-state";
 import { requestedRajeshInboxAtom } from "../chat-link";
@@ -647,8 +648,12 @@ async function sendWithRetry(
   }
 }
 
-export function RajeshChatScreen(props: { readonly chat: RajeshChat }) {
+export function RajeshChatScreen(props: {
+  readonly chat: RajeshChat;
+  readonly hidden: boolean;
+}) {
   const { chat } = props;
+  const m = useMessages();
   const insets = useSafeAreaInsets();
   const setChat = useSetRajeshChat();
   const openThread = useOpenThread();
@@ -661,16 +666,15 @@ export function RajeshChatScreen(props: { readonly chat: RajeshChat }) {
   const voiceInput = useVoiceInputController({
     ownerKey: `rajesh:${chat.taskKey}`,
     label: "Rajesh",
+    hidden: props.hidden,
+    onOpenDraft: () => appAtomRegistry.set(requestedWorkspaceTabAtom, "chat"),
     readDraftMessage: draft.get,
     selection,
     onChangeDraftMessage: draft.set,
     onChangeSelection: setSelection,
   });
-  const voicePresentation = resolveVoiceComposerPresentation(
-    voiceInput.state,
-    voiceInput.elapsedSeconds,
-  );
-  const dictating = voicePresentation.statusKind === "active";
+  const voicePresentation = resolveVoiceComposerPresentation(voiceInput.state, m);
+  const dictating = voiceInput.isBusy;
   const [attachments, setAttachments] = useState<ReadonlyArray<DraftComposerAttachment>>([]);
   const [preparing, setPreparing] = useState(false);
   const attachmentPreparation = useRef(false);
@@ -918,11 +922,12 @@ export function RajeshChatScreen(props: { readonly chat: RajeshChat }) {
   const pick = (kind: ComposerMediaSource | "files") =>
     appendAttachments("Could not attach file", async () => {
       const existingCount = attachments.length;
+      const resizeImages = await loadResizeImageAttachments();
       if (kind === "files") {
-        const { files, error } = await pickComposerFiles({ existingCount });
+        const { files, error } = await pickComposerFiles({ existingCount, resizeImages });
         return { attachments: files, error };
       }
-      return pickComposerMedia({ existingCount, source: kind });
+      return pickComposerMedia({ existingCount, source: kind, resizeImages });
     });
   const paste = (payload: PasteEventPayload) => {
     if (payload.type === "text" || voiceInput.freezesEditor || attachmentPreparation.current)
@@ -936,6 +941,7 @@ export function RajeshChatScreen(props: { readonly chat: RajeshChat }) {
       return convertPastedImagesToAttachments({
         uris: payload.uris,
         existingCount: attachments.length,
+        resizeImages: await loadResizeImageAttachments(),
       });
     });
   };
@@ -1296,68 +1302,57 @@ export function RajeshChatScreen(props: { readonly chat: RajeshChat }) {
         ) : null}
         <ComposerDictationError
           error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
+          code={voiceInput.state.phase === "error" ? voiceInput.state.errorCode : undefined}
           onDismiss={voiceInput.cancel}
         />
         <OutlinedInput radius="rounded-3xl">
-          {(focus) =>
-            dictating ? (
-              // While dictating, the row is the thread composer's recording controls.
-              <View className="min-h-12 min-w-0 flex-1 flex-row items-center">
-                <ComposerDictationCancelAction
-                  presentation={voicePresentation}
-                  onCancel={voiceInput.cancel}
-                />
-                <ComposerDictationStatus
-                  audioLevels={voiceInput.audioLevels}
-                  elapsedSeconds={voiceInput.elapsedSeconds}
-                  phase={voiceInput.state.phase}
-                  presentation={voicePresentation}
-                />
-                <ComposerDictationPrimaryAction
+          {(focus) => (
+            <>
+              {dictating ? (
+                <View className="min-h-12 min-w-0 flex-1 flex-row items-center px-3">
+                  <VoiceWaveform audioLevels={voiceInput.audioLevels} />
+                </View>
+              ) : (
+                <>
+                  <View className="h-12 w-12 items-center justify-center">
+                    <ComposerAttachmentButton
+                      supportsFiles
+                      disabled={preparing}
+                      onPickMedia={pick}
+                      onPickFiles={() => pick("files")}
+                    />
+                  </View>
+                  <TextInputWrapper onPaste={paste} style={{ flex: 1, minWidth: 0 }}>
+                    <TextInput
+                      {...focus}
+                      ref={input}
+                      accessibilityLabel="Message Rajesh"
+                      multiline
+                      maxLength={50_000}
+                      placeholder="Message Rajesh…"
+                      placeholderTextColorClassName="accent-placeholder"
+                      value={text}
+                      onChangeText={setText}
+                      editable={!voiceInput.freezesEditor}
+                      onSelectionChange={(event) => setSelection(event.nativeEvent.selection)}
+                      textAlignVertical="top"
+                      className="max-h-36 min-h-12 rounded-none border-0 bg-transparent px-3 py-2.5 text-base leading-6 text-foreground"
+                    />
+                  </TextInputWrapper>
+                </>
+              )}
+              <View className="h-12 items-center justify-center">
+                <ComposerDictationButton
                   state={voiceInput.state}
-                  presentation={voicePresentation}
+                  statusLabel={voicePresentation.statusLabel}
                   isAvailable={voiceInput.isAvailable}
+                  disabled={preparing}
                   onStart={voiceInput.start}
-                  onConfirm={voiceInput.stop}
+                  onStop={voiceInput.stop}
                   onCancel={voiceInput.cancel}
                 />
               </View>
-            ) : (
-              <>
-                <View className="h-12 w-12 items-center justify-center">
-                  <ComposerAttachmentButton
-                    supportsFiles
-                    disabled={preparing}
-                    onPickMedia={pick}
-                    onPickFiles={() => pick("files")}
-                  />
-                </View>
-                <TextInputWrapper onPaste={paste} style={{ flex: 1, minWidth: 0 }}>
-                  <TextInput
-                    {...focus}
-                    ref={input}
-                    accessibilityLabel="Message Rajesh"
-                    multiline
-                    maxLength={50_000}
-                    placeholder="Message Rajesh…"
-                    placeholderTextColorClassName="accent-placeholder"
-                    value={text}
-                    onChangeText={setText}
-                    editable={!voiceInput.freezesEditor}
-                    onSelectionChange={(event) => setSelection(event.nativeEvent.selection)}
-                    textAlignVertical="center"
-                    className="max-h-36 min-h-12 rounded-none border-0 bg-transparent px-3 py-2.5 text-base leading-6 text-foreground"
-                  />
-                </TextInputWrapper>
-                <View className="h-12 items-center justify-center">
-                  <ComposerDictationStartAction
-                    state={voiceInput.state}
-                    isAvailable={voiceInput.isAvailable}
-                    disabled={preparing}
-                    onStart={voiceInput.start}
-                    onCancel={voiceInput.cancel}
-                  />
-                </View>
+              {dictating ? null : (
                 <View className="h-12 items-center justify-center">
                   <ComposerActionButton
                     accessibilityLabel="Send message"
@@ -1367,9 +1362,9 @@ export function RajeshChatScreen(props: { readonly chat: RajeshChat }) {
                     onPress={() => void submit()}
                   />
                 </View>
-              </>
-            )
-          }
+              )}
+            </>
+          )}
         </OutlinedInput>
       </View>
     </View>
