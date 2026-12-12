@@ -78,7 +78,7 @@ const makeHarness = Effect.gen(function* () {
       track(thread, afterSequence),
     [WS_METHODS.subscribeAuthAccess]: () => track(WS_METHODS.subscribeAuthAccess),
     [WS_METHODS.subscribeServerLifecycle]: () => track(WS_METHODS.subscribeServerLifecycle),
-  } as WsRpcProtocolClient;
+  } as unknown as WsRpcProtocolClient;
   const session: RpcSession = {
     client,
     initialConfig: Effect.never,
