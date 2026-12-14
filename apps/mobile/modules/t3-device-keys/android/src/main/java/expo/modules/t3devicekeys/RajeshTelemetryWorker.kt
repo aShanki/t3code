@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -31,12 +33,10 @@ class RajeshTelemetryWorker(context: Context, parameters: WorkerParameters) :
     val report = telemetry.report()
     val uploaded = report == null || send(report.toString().toByteArray(Charsets.UTF_8))
     if (report != null && uploaded) telemetry.acknowledge(report)
-    val retryAt = System.currentTimeMillis() +
-      TimeUnit.MINUTES.toMillis(30L shl runAttemptCount.coerceAtMost(2))
-    val retry = !uploaded && retryAt < today.timeInMillis + TimeUnit.HOURS.toMillis(3)
+    // A missed window (phone off the tailnet) keeps retrying until a report gets through.
     today.add(Calendar.DATE, 1)
-    reschedule(if (retry) retryAt else today.timeInMillis)
-    if (retry) Result.retry() else Result.success()
+    reschedule(if (uploaded) today.timeInMillis else System.currentTimeMillis() + RETRY_MS)
+    Result.success()
   }
 
   private suspend fun reschedule(at: Long) {
@@ -68,6 +68,8 @@ class RajeshTelemetryWorker(context: Context, parameters: WorkerParameters) :
 
   companion object {
     private const val WORK_NAME = "rajesh-chat-telemetry"
+    private const val CATCH_UP_NAME = "rajesh-chat-telemetry-catch-up"
+    private val RETRY_MS = TimeUnit.HOURS.toMillis(1)
     private const val ENDPOINT =
       "https://ashanks-mac-mini.tail044b4.ts.net:4790/rajesh-chat/telemetry"
 
@@ -82,13 +84,27 @@ class RajeshTelemetryWorker(context: Context, parameters: WorkerParameters) :
       )
     }
 
+    /** Sends a report that missed its window as soon as the app is opened with a network. */
+    fun catchUp(context: Context) {
+      WorkManager.getInstance(context).enqueueUniqueWork(
+        CATCH_UP_NAME,
+        ExistingWorkPolicy.KEEP,
+        OneTimeWorkRequestBuilder<RajeshTelemetryWorker>()
+          .setConstraints(networkConstraints())
+          .build()
+      )
+    }
+
+    private fun networkConstraints() =
+      Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+
     private fun request(at: Long) =
       PeriodicWorkRequestBuilder<RajeshTelemetryWorker>(1, TimeUnit.DAYS)
         .setNextScheduleTimeOverride(at)
-        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        .setConstraints(networkConstraints())
         .build()
 
-    private fun uploadTime(now: Long) = Calendar.getInstance().apply {
+    internal fun uploadTime(now: Long) = Calendar.getInstance().apply {
       timeInMillis = now
       set(Calendar.HOUR_OF_DAY, 2)
       set(Calendar.MINUTE, 30)

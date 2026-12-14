@@ -54,9 +54,15 @@ internal class RajeshTelemetry(private val context: Context) : DefaultLifecycleO
 
   @Synchronized
   override fun onStart(owner: LifecycleOwner) {
-    recordSample()
+    val today = recordSample()
     save()
     foreground = true
+    val now = System.currentTimeMillis()
+    if (now >= RajeshTelemetryWorker.uploadTime(now).timeInMillis &&
+      days.keys().asSequence().any { it < today }
+    ) {
+      RajeshTelemetryWorker.catchUp(context)
+    }
     ContextCompat.registerReceiver(
       context,
       powerReceiver,
