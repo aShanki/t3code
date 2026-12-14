@@ -62,6 +62,7 @@ const TASK_STATUS: Readonly<
   },
   approval: { label: "Needs approval", icon: "exclamationmark.shield", ...ATTENTION },
   input: { label: "Needs your answer", icon: "questionmark.bubble", ...ATTENTION },
+  action: { label: "Needs you", icon: "user.exclamation", ...ATTENTION },
   request: { label: "Has a request", icon: "questionmark.bubble", ...ATTENTION },
   limited: { label: "Usage limit", icon: "pause", ...ATTENTION },
   failed: {
