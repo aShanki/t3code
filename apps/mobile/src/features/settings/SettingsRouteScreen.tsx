@@ -15,7 +15,7 @@ import {
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useAuth, useUser } from "@clerk/expo";
-import { useNavigation, useNavigationState } from "@react-navigation/native";
+import { useNavigationState } from "@react-navigation/native";
 import { use, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
@@ -44,6 +44,7 @@ import { resetRajeshDeviceKey } from "../assistant-chat/rajesh/rajesh-device-key
 import * as Dialog from "../../components/ui/Dialog";
 import { checkRajeshUpdate, isRajeshUpdater } from "../updates/rajesh-updates";
 import { useGT, useMessages } from "gt-react-native";
+import { openAccount } from "../layout/account-presentation";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();
@@ -122,7 +123,6 @@ interface SettingsListSection {
 
 function ConfiguredSettingsRouteScreen() {
   const gt = useGT();
-  const navigation = useNavigation();
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
   const { savedConnectionsById } = useSavedRemoteConnections();
@@ -141,7 +141,7 @@ function ConfiguredSettingsRouteScreen() {
           label: gt`T3 Account`,
           value: accountLabel,
           disabled: !isLoaded,
-          onPress: () => navigation.navigate("SettingsAuth"),
+          onPress: openAccount,
         },
         environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
         notificationsRow(gt`Notifications`),
