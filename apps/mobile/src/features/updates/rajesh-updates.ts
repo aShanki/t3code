@@ -61,7 +61,7 @@ export async function checkRajeshUpdate(manual = false): Promise<void> {
       const result = await native.installRelease(release.sha256, release.versionCode);
       if (result === "permission-required" && (manual || !promptedForPermission)) {
         promptedForPermission = true;
-        await Dialog.confirm({
+        const confirmation = Dialog.confirm({
           title: m(msg("Allow app installs")),
           message: m(msg("Allow Rajesh chat to install apps in Android settings.")),
           confirmText: m(msg("Open settings")),
@@ -73,6 +73,7 @@ export async function checkRajeshUpdate(manual = false): Promise<void> {
             });
           },
         });
+        void Promise.resolve(confirmation).catch(() => undefined);
       }
     } catch (error) {
       notice(error instanceof Error ? error.message : m(msg("Could not install the update.")));
