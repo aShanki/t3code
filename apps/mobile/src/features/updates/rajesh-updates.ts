@@ -1,9 +1,8 @@
 import * as Application from "expo-application";
 import { requireOptionalNativeModule } from "expo";
-import { msg } from "gt-react-native";
+import { getMessages, mSource, msg, type M } from "gt-react-native";
 import { AppState, Platform, ToastAndroid } from "react-native";
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import { parseRajeshRelease } from "./rajesh-release";
 
 interface NativeUpdater {
@@ -27,7 +26,9 @@ function notice(message: string): void {
 export async function checkRajeshUpdate(manual = false): Promise<void> {
   if (!isRajeshUpdater || checking) return;
   checking = true;
+  let m: M = mSource;
   try {
+    m = await getMessages().catch(() => mSource);
     if (!native) throw new Error(m(msg("The update service is unavailable in this build.")));
     const currentVersion = await native.installedVersion();
     const controller = new AbortController();
@@ -60,7 +61,7 @@ export async function checkRajeshUpdate(manual = false): Promise<void> {
       const result = await native.installRelease(release.sha256, release.versionCode);
       if (result === "permission-required" && (manual || !promptedForPermission)) {
         promptedForPermission = true;
-        Dialog.confirm({
+        await Dialog.confirm({
           title: m(msg("Allow app installs")),
           message: m(msg("Allow Rajesh chat to install apps in Android settings.")),
           confirmText: m(msg("Open settings")),

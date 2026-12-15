@@ -149,7 +149,7 @@ export function FlarialFleetViewer(props: {
     });
     setBusy(null);
     if (result._tag === "Failure") {
-      setNotice(formatEnvironmentQueryError(result.cause));
+      setNotice(formatEnvironmentQueryError(result.cause, resolve));
       return;
     }
     const frame = frameRef.current;

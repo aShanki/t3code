@@ -3,7 +3,7 @@ import { Atom } from "effect/reactivity";
 import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 /** Every T3 Code viewer takes control under the broker token's holder name. */
 const T3_FLEET_HOLDER = "t3-devices";
@@ -42,7 +42,7 @@ export const sortFleetLeases = (leases: ReadonlyArray<FlarialFleetDevice>) =>
 
 export function fleetLeaseStateLabel(
   state: FlarialFleetDevice["state"],
-  resolve: MessageResolver = m,
+  resolve: MessageResolver,
 ) {
   switch (state) {
     case "queued":
@@ -59,7 +59,7 @@ export function fleetLeaseStateLabel(
 export function fleetTimeLeftLabel(
   expires: number | null,
   nowMs: number,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver,
 ) {
   if (expires === null) return null;
   const minutes = Math.floor((fleetTimeMs(expires) - nowMs) / 60_000);
@@ -84,7 +84,7 @@ export function useFleetClock() {
 export function fleetControlLabel(
   lease: Pick<FlarialFleetDevice, "control">,
   local: boolean,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver,
 ) {
   if (lease.control === null) return resolve(msg("Agent has control"));
   if (local) return resolve(msg("You have control"));
