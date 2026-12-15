@@ -198,10 +198,10 @@ describe("composer file attachments", () => {
     });
 
     it("adds a captured photo as a draft image", async () => {
-      const takePhoto = async () => ({ canceled: false as const, assets: [photo] });
+      const captureMedia = async () => ({ canceled: false as const, assets: [photo] });
 
       await expect(
-        pickComposerMedia({ existingCount: 0, source: { takePhoto } }),
+        pickComposerMedia({ existingCount: 0, source: { captureMedia } }),
       ).resolves.toEqual({
         attachments: [
           expect.objectContaining({
@@ -221,13 +221,13 @@ describe("composer file attachments", () => {
     });
 
     it("returns no attachment when the camera closes without a photo", async () => {
-      const takePhoto = async () => {
+      const captureMedia = async () => {
         expect(isForegroundHandoffActive()).toBe(true);
         return null;
       };
 
       await expect(
-        pickComposerMedia({ existingCount: 0, source: { takePhoto } }),
+        pickComposerMedia({ existingCount: 0, source: { captureMedia } }),
       ).resolves.toEqual({
         attachments: [],
         error: null,

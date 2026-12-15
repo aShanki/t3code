@@ -8,10 +8,10 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useProject, useThreadShell } from "../../state/entities";
 import { useRemoteConnectionStatus } from "../../state/use-remote-environment-registry";
-import { resolveThreadListV2Status } from "../threads/threadListV2";
+import { resolveThreadListStatus } from "../threads/threadList";
 import { taskMeta, taskProjectLabel, type TaskOrigin } from "./task-details";
 
-type TaskStatus = ReturnType<typeof resolveThreadListV2Status> | "opening" | "stopped";
+type TaskStatus = ReturnType<typeof resolveThreadListStatus> | "opening" | "stopped";
 
 /** What a card marks in the chat: the task starting, ending, or an update about it. */
 export type TaskMoment =
@@ -143,7 +143,7 @@ export function TaskCard(props: {
     (environment) => environment.environmentId === environmentId,
   )?.environmentLabel;
   const moment = props.moment ?? "started";
-  const live = shell ? resolveThreadListV2Status(shell) : null;
+  const live = shell ? resolveThreadListStatus(shell) : null;
   // The thread's own state wins while it is active or waiting on someone. At rest it reads as
   // "Done" whether it finished, failed early or was stopped, so there the update says which.
   const status =

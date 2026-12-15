@@ -50,7 +50,7 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import { useWorkspaceTabsSelector } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
 import { useMarkdownStyles } from "../threads/ThreadFeed";
-import { resolveThreadListV2Status } from "../threads/threadListV2";
+import { resolveThreadListStatus } from "../threads/threadList";
 import {
   ASSISTANT_CHAT_PRIMER,
   buildAssistantChatEntries,
@@ -239,7 +239,7 @@ function AssistantChatConversation(props: { readonly chat: AssistantChat }) {
     ...queued.map((message) => ({ kind: "queued" as const, id: message.messageId, message })),
     ...[...entries].reverse(),
   ];
-  const status = shell ? resolveThreadListV2Status(shell) : null;
+  const status = shell ? resolveThreadListStatus(shell) : null;
   const working = status === "working" || status === "waiting";
   const needsAttention = status === "approval" || status === "input";
   const startNewChat = () =>
