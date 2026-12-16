@@ -155,3 +155,13 @@ Read the matching doc before changing code in that area; code review enforces th
 - No continuously repainting animations; they peg the GPU on high-refresh displays.
 - Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
+
+## This fork (aShanki/t3code, `rajesh-chat`)
+
+This fork is merged from upstream and built by hand for the developer's machines. Its builds are stamped `<upstream>-fork.flarialfleet.<n>` (for example `0.1.17-fork.flarialfleet.4`) and are never published to GitHub releases.
+
+- **Keep every machine on the same fork version.** When a desktop connects to a host over SSH, it wants a `t3` runtime on that host matching its own version exactly (`~/.t3/runtime/versions/<version>`). If none is there, it downloads `t3-<version>-<platform>.tar.gz` from upstream GitHub releases, and fork versions 404. On 2026-12-16 the Mac mini's service moved to `.4` while the Linux laptop desktop stayed on `.3`, and the laptop could no longer connect. When you upgrade one machine's service, rebuild every desktop that connects to it at the same version and commit.
+- **Version stamp.** Set `T3CODE_DESKTOP_VERSION=<version>` for `pnpm run dist:desktop:linux` / `dist:desktop:dmg:arm64`. The package.json versions stay at upstream's.
+- **Linux AppImage.** Build in an Ubuntu 24.04 container (glibc ceiling 2.39) with the Node and pnpm versions from package.json, plus rustup, build-essential, pkg-config, libsecret-1-dev and imagemagick. The laptop launches `~/Applications/t3code/T3-Code-fork.AppImage` with `T3CODE_DISABLE_AUTO_UPDATE=1`.
+- **Mac service.** The Mac mini runs `t3 serve` as a boot service from `~/.t3/runtime/versions/<version>`, which `~/.t3/runtime/service-state.json` selects. Build records and rollback scripts are in `~/.cache/t3code-fork-build/` on each machine.
+- **Stopgap for skew.** On the host, create a runtime directory named for the desktop's version: a `t3` shell script that execs the installed runtime, and a `.install-complete` file containing that version. The SSH launch then adopts the running service. Across a launch-script change, the shim must translate helper output: 0.1.17's `__ssh-helper runtime-port` prints `pid port host`, and 0.1.16 expects `pid port`. Remove the shim once the versions match again.
