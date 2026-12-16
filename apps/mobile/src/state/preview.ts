@@ -15,8 +15,6 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import { foregroundReturnsAtom } from "../lib/appState";
-import { localAgentAlertsAvailable } from "../lib/personalFork";
 import { appAtomRegistry } from "./atom-registry";
 import { useEnvironmentQuery } from "./query";
 import { environmentSession, usePreparedConnection } from "./session";
@@ -122,10 +120,6 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
     });
     get.mount(listAtom);
     get.mount(eventsAtom);
-    if (localAgentAlertsAvailable) {
-      // Preview events are live-only, so a healthy socket cannot replay the background gap.
-      get.subscribe(foregroundReturnsAtom, () => get.refresh(listAtom));
-    }
     const cached = get.once(listAtom);
     if (AsyncResult.isSuccess(cached)) state = applyList(cached.value) ?? state;
     if (!sawLiveList && !AsyncResult.isInitial(cached) && !cached.waiting) {

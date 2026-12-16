@@ -120,21 +120,6 @@ export class EnvironmentRpcSubscriptionObserver extends Context.Reference<{
   }),
 }) {}
 
-export class EnvironmentRpcSubscriptionForeground extends Context.Reference<
-  Stream.Stream<boolean> | undefined
->("@t3tools/client-runtime/rpc/EnvironmentRpcSubscriptionForeground", {
-  defaultValue: () => undefined,
-}) {}
-
-function keepsBackgroundSubscription(tag: EnvironmentSubscriptionRpcTag): boolean {
-  return (
-    tag === ORCHESTRATION_V2_WS_METHODS.subscribeShell ||
-    tag === WS_METHODS.subscribeAuthAccess ||
-    tag === WS_METHODS.subscribeServerConfig ||
-    tag === WS_METHODS.subscribeServerLifecycle
-  );
-}
-
 export const isRpcClientError = Schema.is(RpcClientError.RpcClientError);
 
 /** The socket dropped before the reply arrived, so the server may or may not have applied it. */
@@ -370,14 +355,7 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
         options?.resubscribe === undefined
           ? sessionChanges
           : Stream.merge(sessionChanges, options.resubscribe.pipe(Stream.mapEffect(readSession)));
-      const foreground = yield* EnvironmentRpcSubscriptionForeground;
-      const subscriptionSessions =
-        foreground === undefined || keepsBackgroundSubscription(tag)
-          ? sessions
-          : foreground.pipe(
-              Stream.switchMap((active) => (active ? sessions : Stream.succeed(Option.none()))),
-            );
-      return subscriptionSessions.pipe(
+      return sessions.pipe(
         Stream.switchMap(
           Option.match({
             onNone: () => Stream.empty,

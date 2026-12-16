@@ -4,8 +4,6 @@ import {
   resolvePullRequestDetailChecks,
 } from "@t3tools/client-runtime/pull-request-checks";
 import type { PullRequestDetail } from "@t3tools/contracts";
-import { isAppActive, isAppForeground, subscribeAppState } from "../../lib/appState";
-import { localAgentAlertsAvailable } from "../../lib/personalFork";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { composerPullRequests } from "../../state/pull-requests";
 import { useEnvironmentQuery } from "../../state/query";
@@ -37,25 +35,8 @@ export function usePullRequestLiveChecks(
   const { refresh } = checks;
   useFocusEffect(() => {
     if (!enabled) return;
-    let timer =
-      !localAgentAlertsAvailable || isAppForeground()
-        ? setInterval(refresh, intervalMs)
-        : undefined;
-    const unsubscribe = localAgentAlertsAvailable
-      ? subscribeAppState(() => {
-          if (!isAppForeground() && timer !== undefined) {
-            clearInterval(timer);
-            timer = undefined;
-          } else if (isAppActive() && timer === undefined) {
-            timer = setInterval(refresh, intervalMs);
-            refresh();
-          }
-        })
-      : undefined;
-    return () => {
-      unsubscribe?.();
-      if (timer !== undefined) clearInterval(timer);
-    };
+    const timer = setInterval(refresh, intervalMs);
+    return () => clearInterval(timer);
   });
   return live;
 }

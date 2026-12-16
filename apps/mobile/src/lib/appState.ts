@@ -1,14 +1,7 @@
-import { Atom } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
 import { AccessibilityInfo, AppState } from "react-native";
 
 type Listener = () => void;
-
-/** Counts the app's returns from the background; `App.tsx` adds them. */
-export const foregroundReturnsAtom = Atom.make(0).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("mobile-foreground-returns"),
-);
 
 export function subscribeAppState(onChange: Listener): () => void {
   const subscription = AppState.addEventListener("change", () => onChange());
@@ -31,7 +24,7 @@ export function useAppActive(): boolean {
   return useSyncExternalStore(subscribeAppState, isAppActive);
 }
 
-export function isAppForeground(): boolean {
+function isAppForeground(): boolean {
   return AppState.currentState !== "background";
 }
 

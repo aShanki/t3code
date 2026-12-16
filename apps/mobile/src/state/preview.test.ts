@@ -49,8 +49,6 @@ const mockPreview = vi.hoisted(() => {
 });
 
 vi.mock("../connection/runtime", () => ({ connectionAtomRuntime: {} }));
-vi.mock("../lib/appState", () => ({ foregroundReturnsAtom: Atom.make(0) }));
-vi.mock("../lib/personalFork", () => ({ localAgentAlertsAvailable: true }));
 vi.mock("./atom-registry", () => ({ appAtomRegistry: AtomRegistry.make() }));
 vi.mock("./query", () => ({ useEnvironmentQuery: () => null }));
 vi.mock("./session", () => ({
@@ -92,7 +90,6 @@ vi.mock("@t3tools/client-runtime/state/preview", async () => {
   };
 });
 
-import { foregroundReturnsAtom } from "../lib/appState";
 import { previewEnvironment, serverBrowserTabsAtom } from "./preview";
 
 afterEach(() => {
@@ -166,34 +163,6 @@ describe("mobile thread preview tabs", () => {
 
     remountAfterExpiry();
     registry.dispose();
-  });
-
-  it("lists tabs again on foregrounding when a close event was missed", () => {
-    const threadId = ThreadId.make("thread-mobile-preview-resume");
-    const tabs = serverBrowserTabsAtom(scopedThreadKey({ environmentId: ENV_ID, threadId }));
-    const registry = AtomRegistry.make();
-    try {
-      mockPreview.asyncMode = false;
-      mockPreview.listResponses.set(threadId, {
-        sessions: [makeSnapshot(threadId, "tab-before-background")],
-        serverEpoch: "epoch-1",
-        revision: 1,
-      });
-      registry.mount(tabs);
-      expect(registry.get(tabs).tabs.map(({ tabId }) => tabId)).toEqual(["tab-before-background"]);
-
-      mockPreview.listResponses.set(threadId, {
-        sessions: [],
-        serverEpoch: "epoch-1",
-        revision: 2,
-      });
-      registry.set(foregroundReturnsAtom, 1);
-
-      expect(mockPreview.listCalls.get(threadId)).toBe(2);
-      expect(registry.get(tabs)).toEqual({ tabs: [], loaded: true });
-    } finally {
-      registry.dispose();
-    }
   });
 
   it("preserves #49750 sawLiveList revalidation when mounting over a stale cached or post-disconnect listAtom", async () => {
