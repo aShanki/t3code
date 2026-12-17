@@ -322,7 +322,13 @@ internal class RajeshTelemetry(private val context: Context) : DefaultLifecycleO
   companion object {
     private const val RETENTION_DAYS = 14
     private val SOCKET_COUNTERS = listOf(
-      "framesSent", "bytesSent", "framesReceived", "bytesReceived", "acksSent", "opens", "closes"
+      "framesSent",
+      "bytesSent",
+      "framesReceived",
+      "bytesReceived",
+      "acksSent",
+      "opens",
+      "closes",
     )
 
     private fun JSONObject.objectAt(key: String): JSONObject =

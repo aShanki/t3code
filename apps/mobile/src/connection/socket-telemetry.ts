@@ -1,7 +1,7 @@
 import type { SocketKind } from "@t3tools/client-runtime/socket-telemetry";
 import { requireOptionalNativeModule } from "expo";
 import * as Application from "expo-application";
-import { AppState, Platform, type AppStateStatus } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import {
   createSocketCounterBatcher,
@@ -28,7 +28,7 @@ async function persistSocketCounters(native: NativeTelemetry, batch: SocketCount
 }
 
 // Socket phases follow React Native AppState. The UID totals use ProcessLifecycleOwner.
-const appPhase = (state: AppStateStatus): SocketPhase =>
+const appPhase = (state: string | null | undefined): SocketPhase =>
   state === "active" || state === "inactive" ? "foreground" : "background";
 
 const batcher =
