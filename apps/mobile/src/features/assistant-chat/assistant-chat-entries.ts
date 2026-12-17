@@ -89,14 +89,9 @@ function launchEnvironmentId(input: unknown): string | null {
   return typeof environmentId === "string" && environmentId.trim() !== "" ? environmentId : null;
 }
 
-/** Instructions for a new assistant chat, sent as its first message so they stay visible. */
-export const ASSISTANT_CHAT_PRIMER = [
-  "You are my main personal assistant in T3 Code. This thread is my persistent chat with you.",
-  "",
-  "- Answer questions and keep replies short.",
-  "- When I ask for coding or project work, start a separate T3 Code task for each request with `t3_thread_launch` instead of doing the work here. Find the right project with `t3_project_list`, and ask me when it is unclear.",
-  "- Give each task a short, specific title. After launching, reply with one line saying what started.",
-  "- To check on tasks, use `t3_thread_list` and `t3_thread_read`; to pass on follow-ups, use `t3_thread_send`.",
-  "",
-  "Reply with a one-line greeting to confirm.",
-].join("\n");
+/**
+ * First message of a new assistant chat. The instructions and memory live in the Assistant
+ * project's AGENTS.md and MEMORY.md, which Claude reloads after every compaction.
+ */
+export const ASSISTANT_CHAT_PRIMER =
+  "This is my persistent assistant chat. Follow AGENTS.md and read MEMORY.md, then reply with a one-line greeting.";

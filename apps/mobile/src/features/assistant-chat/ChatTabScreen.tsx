@@ -9,6 +9,8 @@ import {
   CommandId,
   EnvironmentId,
   MessageId,
+  type ProjectId,
+  ProviderInstanceId,
   ThreadId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -38,6 +40,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import {
   createNewTaskDraft,
   setComposerDraftText,
+  updateComposerDraftSettings,
   waitForComposerDraftsLoaded,
 } from "../../state/use-composer-drafts";
 import {
@@ -108,6 +111,16 @@ export function ChatTabScreen() {
   );
 }
 
+// Claude Code through the Mac mini's account-rotating proxy, so the chat survives usage limits.
+const ASSISTANT_CHAT_MODEL = {
+  instanceId: ProviderInstanceId.make("claudeProxy"),
+  model: "claude-opus-5-5",
+  options: [{ id: "effort", value: "high" }],
+};
+const ASSISTANT_CHAT_HOST = /mac\s*mini/i;
+// Holds AGENTS.md (instructions) and MEMORY.md, so they outlive compaction.
+const ASSISTANT_PROJECT_ROOT = /\/projects\/assistant\/?$/;
+
 function useOpenThread() {
   const selectDetail = useSelectWorkspaceDetail();
   return (environmentId: string, threadId: string) =>
@@ -120,9 +133,13 @@ function AssistantChatSetup() {
   const openScratch = useAtomCommand(projectEnvironment.openScratch, { reportFailure: false });
   const { connectedEnvironments } = useRemoteConnectionStatus();
   const projects = useProjects();
-  const environments = connectedEnvironments.filter(
+  const connected = connectedEnvironments.filter(
     (environment) => environment.isEnabled && environment.connectionState === "connected",
   );
+  const macMini = connected.filter((environment) =>
+    ASSISTANT_CHAT_HOST.test(environment.environmentLabel),
+  );
+  const environments = macMini.length > 0 ? macMini : connected;
   const [starting, setStarting] = useState<EnvironmentId | null>(null);
 
   const start = async (environmentId: EnvironmentId) => {
@@ -147,7 +164,13 @@ function AssistantChatSetup() {
   };
 
   const prepareAssistantDraft = async (environmentId: EnvironmentId) => {
-    // The chat needs a working folder, not a codebase: prefer No project, else any project here.
+    const assistantProject = projects.find(
+      (project) =>
+        project.environmentId === environmentId &&
+        ASSISTANT_PROJECT_ROOT.test(project.workspaceRoot),
+    );
+    if (assistantProject) return createAssistantDraft(environmentId, assistantProject.id);
+    // Without the Assistant project, prefer No project, else any project here.
     // The draft screen still lets the user pick another project and the model.
     const scratch = await openScratch({ environmentId, input: {} });
     const fallback = projects.find((project) => project.environmentId === environmentId);
@@ -161,7 +184,13 @@ function AssistantChatSetup() {
       }
       return null;
     }
-    const projectId = scratch._tag === "Success" ? scratch.value.id : fallback!.id;
+    return createAssistantDraft(
+      environmentId,
+      scratch._tag === "Success" ? scratch.value.id : fallback!.id,
+    );
+  };
+
+  const createAssistantDraft = async (environmentId: EnvironmentId, projectId: ProjectId) => {
     const loaded = await waitForComposerDraftsLoaded().then(
       () => true,
       () => false,
@@ -172,6 +201,7 @@ function AssistantChatSetup() {
     }
     const draftId = createNewTaskDraft({ environmentId, projectId });
     setComposerDraftText(draftId, ASSISTANT_CHAT_PRIMER);
+    updateComposerDraftSettings(draftId, { modelSelection: ASSISTANT_CHAT_MODEL });
     return { projectId, draftId };
   };
 
