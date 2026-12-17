@@ -7,6 +7,15 @@ const login = "ashanksundaram2@gmail.com";
 const maxBytes = 256 * 1024;
 const reportPath = "/rajesh-chat/telemetry";
 const phases = ["foreground", "background"];
+const socketFields = [
+  "framesSent",
+  "bytesSent",
+  "framesReceived",
+  "bytesReceived",
+  "acksSent",
+  "opens",
+  "closes",
+];
 const usageFields = ["elapsedMs", "cpuMs", "rxBytes", "txBytes"];
 const batteryFields = [
   "batteryPercentDrop",
@@ -45,12 +54,28 @@ function validUsage(usage, foreground) {
   );
 }
 
+function validSockets(sockets) {
+  return (
+    hasFields(sockets, [], phases) &&
+    Object.values(sockets).every(
+      (phase) =>
+        isObject(phase) &&
+        Object.entries(phase).every(
+          ([key, counts]) =>
+            /^(rpc|device|preview|voice):[a-f0-9]{8}$/.test(key) &&
+            hasFields(counts, socketFields) &&
+            Object.values(counts).every(isCount),
+        ),
+    )
+  );
+}
+
 function validVersion(row) {
   return (
     hasFields(
       row,
       ["versionCode", "model", "androidVersion", ...phases, "exitReasons", "standbyBucket"],
-      ["processStarts", "updateWorkerRuns", "updateInstalls"],
+      ["processStarts", "updateWorkerRuns", "updateInstalls", "sockets"],
     ) &&
     ["versionCode", "processStarts", "updateWorkerRuns", "updateInstalls"].every((key) =>
       isCount(row[key] ?? (key === "versionCode" ? -1 : 0)),
@@ -59,6 +84,7 @@ function validVersion(row) {
     isLabel(row.androidVersion) &&
     validUsage(row.foreground, true) &&
     validUsage(row.background, false) &&
+    (row.sockets === undefined || validSockets(row.sockets)) &&
     (row.standbyBucket === null || isCount(row.standbyBucket)) &&
     isObject(row.exitReasons) &&
     Object.entries(row.exitReasons).every(([reason, count]) => /^\d{1,3}$/.test(reason) && isCount(count))

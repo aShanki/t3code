@@ -9,6 +9,7 @@ import {
   type PreviewStreamViewport,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
 
+import { createWebViewSocketTelemetry } from "../../connection/socket-telemetry.browser";
 import type { PreviewStreamConfiguration, PreviewStreamMessage } from "./preview-stream-document";
 
 declare global {
@@ -70,6 +71,7 @@ export function start(configuration: PreviewStreamConfiguration) {
     // oxlint-disable-next-line unicorn/require-post-message-target-origin -- The native WebView bridge takes one string.
     window.ReactNativeWebView.postMessage(JSON.stringify(message));
   };
+  const socketTelemetry = createWebViewSocketTelemetry(configuration.socketTelemetryKey, post);
   const { interactive } = configuration;
   document.body.style.background = configuration.background;
   const container = document.createElement("div");
@@ -164,6 +166,7 @@ export function start(configuration: PreviewStreamConfiguration) {
     const next = createPreviewStreamClient(
       {
         access: configuration.access,
+        ...(socketTelemetry ? { recordSocket: socketTelemetry.record } : {}),
         threadId: configuration.threadId,
         tabId: configuration.tabId,
         maxWidth: cap.width,
@@ -701,6 +704,7 @@ export function start(configuration: PreviewStreamConfiguration) {
       if (agentCursorTimer !== null) clearTimeout(agentCursorTimer);
       painter.stop();
       client?.stop();
+      socketTelemetry?.stop();
       client = null;
       track?.stop();
       if (video) video.srcObject = null;

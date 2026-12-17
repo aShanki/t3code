@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { encodeSpeechPcm16 } from "@t3tools/shared/speech";
+import { observeWebSocket, type RecordSocketEvent } from "../socketTelemetry.ts";
 
 const decodeEvent = Schema.decodeUnknownSync(Schema.fromJsonString(SpeechStreamEvent));
 
@@ -26,9 +27,11 @@ export function openSpeechStream(input: {
   readonly onText: (text: SpeechStreamText) => void;
   readonly onError: (error: Error) => void;
   readonly createSocket?: (url: string) => WebSocket;
+  readonly recordSocket?: RecordSocketEvent;
 }) {
   input.signal.throwIfAborted();
   const socket = (input.createSocket ?? ((url) => new WebSocket(url)))(input.url);
+  observeWebSocket(socket, input.recordSocket);
   let resolveFinal!: (text: string) => void;
   let rejectFinal!: (error: Error) => void;
   const final = new Promise<string>((resolve, reject) => {

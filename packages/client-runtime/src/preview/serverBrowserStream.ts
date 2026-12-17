@@ -9,6 +9,8 @@ import {
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+import { observeWebSocket, type RecordSocketEvent } from "../socketTelemetry.ts";
+
 export const PREVIEW_STREAM_BASE_PATH = "/api/preview-stream";
 
 export interface PreviewStreamViewport {
@@ -212,6 +214,7 @@ export const previewStreamModifiers = (event: {
   (event.shiftKey ? 8 : 0);
 
 export interface PreviewStreamTarget {
+  readonly recordSocket?: RecordSocketEvent;
   readonly access: DeviceHubAccess;
   readonly threadId: string;
   readonly tabId: string;
@@ -257,6 +260,7 @@ export interface PreviewStreamClient {
 }
 
 const ACK_MESSAGE = JSON.stringify({ type: "ack" });
+const isPreviewAckFrame = (data: string) => data === ACK_MESSAGE;
 const PAUSE_MESSAGE = JSON.stringify({ type: "pause" });
 const RESUME_MESSAGE = JSON.stringify({ type: "resume" });
 export function createPreviewStreamClient(
@@ -306,6 +310,7 @@ export function createPreviewStreamClient(
     const connectedPaused = paused;
     frameCapSupported = false;
     const ws = new WebSocket(streamUrl());
+    observeWebSocket(ws, target.recordSocket, isPreviewAckFrame);
     ws.binaryType = "arraybuffer";
     socket = ws;
     let opened = false;

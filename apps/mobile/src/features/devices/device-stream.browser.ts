@@ -4,6 +4,7 @@ import {
   type DeviceScreenSize,
 } from "@t3tools/client-runtime/device/stream";
 
+import { createWebViewSocketTelemetry } from "../../connection/socket-telemetry.browser";
 import type { DeviceStreamConfiguration, FleetStreamConfiguration } from "./device-stream-document";
 
 declare global {
@@ -13,6 +14,7 @@ declare global {
 }
 
 let activeClient: ReturnType<typeof createDeviceStreamClient> | null = null;
+let socketTelemetry: ReturnType<typeof createWebViewSocketTelemetry>;
 let closeFleetStream: (() => void) | null = null;
 let fleetGeneration = 0;
 
@@ -24,6 +26,8 @@ const keepMarked = ((message: string) => message) as NonNullable<
 export function stop() {
   activeClient?.stop();
   activeClient = null;
+  socketTelemetry?.stop();
+  socketTelemetry = undefined;
   fleetGeneration++;
   closeFleetStream?.();
   closeFleetStream = null;
@@ -38,6 +42,7 @@ export function start(configuration: DeviceStreamConfiguration) {
   stop();
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- The native WebView bridge takes one string.
   const post = (message: object) => window.ReactNativeWebView.postMessage(JSON.stringify(message));
+  socketTelemetry = createWebViewSocketTelemetry(configuration.socketTelemetryKey, post);
   const { colors, platform } = configuration;
   Object.assign(document.documentElement.style, { height: "100%", overflow: "hidden" });
   Object.assign(document.body.style, {
@@ -139,7 +144,7 @@ export function start(configuration: DeviceStreamConfiguration) {
     if (activeClient === client) post({ type: "unauthorized" });
   };
   const client = createDeviceStreamClient(
-    configuration,
+    { ...configuration, ...(socketTelemetry ? { recordSocket: socketTelemetry.record } : {}) },
     canvas,
     {
       onStatus: reportStatus,

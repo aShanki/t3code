@@ -10,6 +10,7 @@ import { describeOutdatedHost, updateOutdatedHost } from "../connection/outdated
 import type * as ConnectionResolver from "../connection/resolver.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import type * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
+import type { RecordSocketEvent } from "../socketTelemetry.ts";
 import { createAtomCommandScheduler, createRuntimeCommand } from "./runtime.ts";
 import { serverUpdateFailure, serverUpdateStateAtom, type ServerUpdateStage } from "./server.ts";
 
@@ -42,6 +43,7 @@ export function createOutdatedServerUpdateCommand<E>(
     | HttpClient.HttpClient,
     E
   >,
+  recordSocket?: (environmentId: EnvironmentId) => RecordSocketEvent,
 ) {
   return createRuntimeCommand(runtime, {
     label: "environment-data:server:update-outdated-server",
@@ -64,7 +66,14 @@ export function createOutdatedServerUpdateCommand<E>(
           atomRegistry.set(stateAtom, { status: "running", stage, fromVersion, targetVersion });
         });
       return setStage(currentStage).pipe(
-        Effect.andThen(updateOutdatedHost(target.environmentId, target.input, setStage)),
+        Effect.andThen(
+          updateOutdatedHost(
+            target.environmentId,
+            target.input,
+            setStage,
+            recordSocket?.(target.environmentId),
+          ),
+        ),
         Effect.onExit((exit) =>
           Effect.sync(() => {
             if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) {

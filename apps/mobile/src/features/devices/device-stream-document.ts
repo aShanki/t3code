@@ -5,6 +5,7 @@ import type { DevicePlatform } from "@t3tools/contracts";
 import type { PlatformOSType } from "react-native";
 
 export interface DeviceStreamConfiguration {
+  readonly socketTelemetryKey?: string;
   readonly access: DeviceHubAccess;
   readonly platform: DevicePlatform;
   readonly deviceId: string;
@@ -62,6 +63,9 @@ export function deviceStreamMessage(data: string) {
   try {
     const message: unknown = JSON.parse(data);
     if (typeof message !== "object" || message === null || !("type" in message)) return null;
+    if (message.type === "socketTelemetry" && "sockets" in message) {
+      return { type: message.type, sockets: message.sockets } as const;
+    }
     if (message.type === "unauthorized" || message.type === "retry") {
       return { type: message.type } as const;
     }

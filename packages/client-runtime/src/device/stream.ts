@@ -13,6 +13,7 @@ import { type DeviceHubAccess, withDeviceHubQuery } from "./hubAccess.ts";
 import type { DevicePlatform } from "@t3tools/contracts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
+import { observeWebSocket, type RecordSocketEvent } from "../socketTelemetry.ts";
 
 export type DeviceStreamStatus = "connecting" | "streaming" | "error";
 
@@ -118,6 +119,7 @@ export interface DeviceStreamEvents {
 }
 
 export interface DeviceStreamTarget {
+  readonly recordSocket?: RecordSocketEvent;
   readonly platform: DevicePlatform;
   readonly deviceId: string;
   readonly access: DeviceHubAccess;
@@ -1191,6 +1193,7 @@ export function createDeviceStreamClient(
     if (!serveSimOnly) await primeIosHelper(session);
     if (stopped || generation !== session) return;
     const ws = new WebSocket(wsUrl(`/helper/ws?device=${device}`));
+    observeWebSocket(ws, target.recordSocket);
     let opened = false;
     ws.binaryType = "arraybuffer";
     socket = ws;
@@ -1288,6 +1291,7 @@ export function createDeviceStreamClient(
     const ws = new WebSocket(
       wsUrl(`/ws?device=${device}&${inputOnly ? "video=0" : "frame-meta=1"}`),
     );
+    observeWebSocket(ws, target.recordSocket);
     let opened = false;
     ws.binaryType = "arraybuffer";
     socket = ws;

@@ -87,6 +87,23 @@ internal class RajeshTelemetry(private val context: Context) : DefaultLifecycleO
   }
 
   @Synchronized
+  fun recordSocketCounters(json: String) {
+    val delta = JSONObject(json)
+    val today = dateKey(calendar(System.currentTimeMillis()))
+    val sockets = row(today).objectAt("sockets")
+    for (phase in listOf("foreground", "background")) {
+      val phaseDelta = delta.optJSONObject(phase) ?: continue
+      val phaseRow = sockets.objectAt(phase)
+      for (key in phaseDelta.keys()) {
+        val counts = phaseDelta.getJSONObject(key)
+        val socket = phaseRow.objectAt(key)
+        for (field in SOCKET_COUNTERS) socket.increment(field, counts.getLong(field))
+      }
+    }
+    save()
+  }
+
+  @Synchronized
   fun report(): JSONObject? {
     val today = recordSample()
     collectExits(today)
@@ -304,6 +321,13 @@ internal class RajeshTelemetry(private val context: Context) : DefaultLifecycleO
 
   companion object {
     private const val RETENTION_DAYS = 14
+    private val SOCKET_COUNTERS = listOf(
+      "framesSent", "bytesSent", "framesReceived", "bytesReceived", "acksSent", "opens", "closes"
+    )
+
+    private fun JSONObject.objectAt(key: String): JSONObject =
+      optJSONObject(key) ?: JSONObject().also { put(key, it) }
+
     private fun calendar(ms: Long) = Calendar.getInstance(Locale.ROOT).apply { timeInMillis = ms }
 
     private fun midnight(ms: Long) = calendar(ms).apply {

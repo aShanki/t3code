@@ -20,6 +20,11 @@ class T3DeviceKeysModule : Module() {
 
     AsyncFunction("deleteKey") { alias: String -> DeviceKeys.delete(alias) }
 
+    AsyncFunction("recordSocketCounters") { json: String ->
+      RajeshTelemetryInitializer.telemetry?.recordSocketCounters(json)
+      Unit
+    }
+
     AsyncFunction("installedVersion") {
       RajeshUpdate.installedVersion(requireNotNull(appContext.reactContext))
     }

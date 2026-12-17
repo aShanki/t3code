@@ -7,6 +7,7 @@ import { createEnvironmentServerConfigsAtom } from "@t3tools/client-runtime/stat
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
+import { recordRpcSocket } from "../connection/socket-telemetry";
 import { environmentSession } from "./session";
 
 export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRuntime, {
@@ -14,7 +15,10 @@ export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRunt
   omitRefreshedProviders: true,
 });
 export const describeOutdatedServer = createOutdatedServerDescriptionCommand(connectionAtomRuntime);
-export const updateOutdatedServer = createOutdatedServerUpdateCommand(connectionAtomRuntime);
+export const updateOutdatedServer = createOutdatedServerUpdateCommand(
+  connectionAtomRuntime,
+  recordRpcSocket,
+);
 export const environmentServerConfigsAtom = createEnvironmentServerConfigsAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,

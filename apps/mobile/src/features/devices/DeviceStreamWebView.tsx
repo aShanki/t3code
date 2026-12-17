@@ -12,10 +12,17 @@ import { isMarked, type Marked } from "@t3tools/client-runtime/errors";
 import { useMessages, msg, useGT } from "gt-react-native";
 import { Platform, View } from "react-native";
 import { WebView } from "react-native-webview";
+import type { EnvironmentId } from "@t3tools/contracts";
 import type { DeviceStreamStatus } from "@t3tools/client-runtime/device/stream";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText } from "../../components/ui/AppText";
+import {
+  mergeWebViewSocketCounters,
+  syncWebViewSocketPhase,
+  trackWebViewSocketPhase,
+  webViewSocketKey,
+} from "../../connection/socket-telemetry";
 import { type MessageResolver } from "../../i18n/messages";
 
 import {
@@ -54,12 +61,16 @@ type NativeStreamBridge = {
 
 export function DeviceStreamWebView({
   ref,
+  environmentId,
   ...props
-}: Omit<DeviceStreamConfiguration, "labels"> & NativeStreamBridge) {
+}: Omit<DeviceStreamConfiguration, "labels" | "socketTelemetryKey"> &
+  NativeStreamBridge & { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const [attempt, setAttempt] = useState(0);
   const processRetried = useRef(false);
+  const socketKey = webViewSocketKey("device", environmentId);
   const configuration = JSON.stringify({
+    ...(socketKey ? { socketTelemetryKey: socketKey } : {}),
     access: props.access,
     platform: props.platform,
     deviceId: props.deviceId,
@@ -75,6 +86,7 @@ export function DeviceStreamWebView({
       key={`${attempt}:${configuration}`}
       ref={ref}
       configuration={configuration}
+      socketKey={socketKey}
       baseUrl={deviceStreamBaseUrl(Platform.OS, props.platform, props.access.httpBase)}
       background={props.colors.background}
       onUnauthorized={props.onUnauthorized}
@@ -101,6 +113,7 @@ export function DeviceStreamWebView({
 function DeviceStreamDocumentView({
   ref,
   configuration,
+  socketKey,
   baseUrl,
   background,
   onUnauthorized,
@@ -110,6 +123,7 @@ function DeviceStreamDocumentView({
   onRecoverProcess,
 }: NativeStreamBridge & {
   readonly configuration: string;
+  readonly socketKey: string | undefined;
   readonly baseUrl: string;
   readonly background: string;
   readonly onRetry: () => void;
@@ -148,15 +162,17 @@ function DeviceStreamDocumentView({
     active.current = true;
     resetInput();
     const view = webView.current;
+    const appState = socketKey ? trackWebViewSocketPhase(view) : undefined;
     bootstrapTimer.current = setTimeout(bootstrapTimedOut, 15_000);
     return () => {
+      appState?.remove();
       if (bootstrapTimer.current !== null) clearTimeout(bootstrapTimer.current);
       bootstrapTimer.current = null;
       active.current = false;
       view?.injectJavaScript("window.T3DeviceStream?.stop(); true;");
       resetInput();
     };
-  }, []);
+  }, [socketKey]);
   const source = {
     html: deviceStreamDocument(
       configuration,
@@ -196,14 +212,19 @@ function DeviceStreamDocumentView({
         style={{ flex: 1, backgroundColor: background }}
         onError={() => fail(m(msg("Device viewer could not load. Reconnect to try again.")))}
         onHttpError={() => fail(m(msg("Device viewer could not load. Reconnect to try again.")))}
+        {...(socketKey ? { onLoadEnd: () => syncWebViewSocketPhase(webView.current) } : {})}
         onContentProcessDidTerminate={processTerminated}
         onRenderProcessGone={processTerminated}
         onShouldStartLoadWithRequest={(request) =>
           request.url === "about:blank" || request.url === source.baseUrl
         }
         onMessage={(event) => {
-          if (!active.current || failed.current) return;
           const message = deviceStreamMessage(event.nativeEvent.data);
+          if (message?.type === "socketTelemetry") {
+            mergeWebViewSocketCounters(socketKey, message.sockets);
+            return;
+          }
+          if (!active.current || failed.current) return;
           if (message?.type === "unauthorized") void onUnauthorized();
           else if (message?.type === "input") void onInputConnected(message.connected);
           else if (message?.type === "retry") onRetry();

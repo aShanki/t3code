@@ -49,12 +49,46 @@ test("only accepts valid owner reports and stores one record per device and day"
   const anotherDevice = { ...report, device: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" };
   assert.equal(await post(JSON.stringify(anotherDevice)), 204);
 
+  const counts = {
+    framesSent: 8,
+    bytesSent: 2_304,
+    framesReceived: 4,
+    bytesReceived: 8_320,
+    acksSent: 3,
+    opens: 2,
+    closes: 1,
+  };
+  const withSockets = (sockets) => ({
+    ...report,
+    days: [
+      {
+        ...report.days[0],
+        versions: [{ ...report.days[0].versions[0], sockets }],
+      },
+    ],
+  });
+  const background = {
+    "rpc:a123f012": counts,
+    "preview:00c0ffee": { ...counts, opens: 1 },
+  };
+  const enriched = withSockets({ foreground: { "device:a123f012": counts }, background });
+  assert.equal(await post(JSON.stringify(enriched)), 204);
+  for (const invalid of [
+    null,
+    { inactive: background },
+    { background: { "rpc:unhashed-environment": counts } },
+    { background: { "rpc:a123f012": { ...counts, acksSent: -1 } } },
+    { background: { "rpc:a123f012": { bytesSent: counts.bytesSent } } },
+  ]) {
+    assert.equal(await post(JSON.stringify(withSockets(invalid))), 400);
+  }
+
   const index = await readFile(join(directory, "days.ndjson"), "utf8");
   const stored = index.trim().split("\n").map((line) => JSON.parse(line));
   assert.deepEqual(stored, [
-    { schemaVersion: 1, device: report.device, ...report.days[0] },
+    { schemaVersion: 1, device: report.device, ...enriched.days[0] },
     { schemaVersion: 1, device: anotherDevice.device, ...report.days[0] },
   ]);
   const raw = (await readdir(directory)).find((name) => name.endsWith(`-${report.device}.json`));
-  assert.deepEqual(JSON.parse(await readFile(join(directory, raw), "utf8")), report);
+  assert.deepEqual(JSON.parse(await readFile(join(directory, raw), "utf8")), enriched);
 });

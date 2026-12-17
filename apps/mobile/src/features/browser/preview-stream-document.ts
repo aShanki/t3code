@@ -8,6 +8,7 @@ import type {
 } from "@t3tools/client-runtime/preview/server-browser-stream";
 
 export interface PreviewStreamConfiguration {
+  readonly socketTelemetryKey?: string;
   readonly access: DeviceHubAccess;
   readonly threadId: string;
   readonly tabId: string;
@@ -24,6 +25,7 @@ export interface PreviewStreamConfiguration {
 
 export type PreviewStreamMessage =
   | ({ readonly type: "control" } & PreviewStreamControl)
+  | { readonly type: "socketTelemetry"; readonly sockets: unknown }
   | {
       readonly type: "status";
       readonly status: "connecting" | "streaming" | "error";

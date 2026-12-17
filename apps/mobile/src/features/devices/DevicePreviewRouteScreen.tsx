@@ -550,6 +550,7 @@ function OpenDevicePreview({
   return access ? (
     <DeviceStreamWebView
       ref={streamRef}
+      environmentId={environmentId}
       access={access}
       platform={session.platform}
       deviceId={session.deviceId}

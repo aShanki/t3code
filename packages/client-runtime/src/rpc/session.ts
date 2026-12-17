@@ -64,6 +64,7 @@ import {
 } from "../state/serverConfigProjection.ts";
 import { environmentMismatchError } from "../connection/errors.ts";
 import { recordServerClock } from "../clock.ts";
+import { isRpcAckFrame, observeWebSocket, type RecordSocketEvent } from "../socketTelemetry.ts";
 
 const SOCKET_OPEN_TIMEOUT = "15 seconds";
 const DEFAULT_PING_INTERVAL = Duration.seconds(5);
@@ -262,6 +263,7 @@ export interface RpcSession {
 }
 
 export interface RpcSessionOptions {
+  readonly recordSocket?: (environmentId: PreparedConnection["environmentId"]) => RecordSocketEvent;
   readonly omitKeybindings?: boolean;
   readonly keybindingsOverridesOnly?: boolean;
   readonly sparseSettings?: boolean;
@@ -505,8 +507,10 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     // from this session's one socket.
     let inboundFrames = 0;
     const awaitingReply = yield* Latch.make();
+    const recordSocket = options.recordSocket?.(connection.environmentId);
     const countingWebSocketConstructor: typeof webSocketConstructor = (url, options) => {
       const socket = webSocketConstructor(url, options);
+      observeWebSocket(socket, recordSocket, isRpcAckFrame);
       socket.addEventListener("message", () => {
         inboundFrames += 1;
         awaitingReply.closeUnsafe();

@@ -24,6 +24,7 @@ import * as Socket from "effect/socket/Socket";
 
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 import { makeWsRpcProtocolClient, PING_TIMEOUT } from "../rpc/protocol.ts";
+import { isRpcAckFrame, observeWebSocket, type RecordSocketEvent } from "../socketTelemetry.ts";
 import {
   isLegacyUpdateHandoffLoss,
   localizeServerSelfUpdateError,
@@ -84,6 +85,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     environmentId: EnvironmentId,
     input: ServerSelfUpdateInput,
     onStage: (stage: OutdatedHostUpdateStage) => Effect.Effect<void>,
+    recordSocket?: RecordSocketEvent,
   ) {
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
     const webSocketConstructor = yield* Socket.WebSocketConstructor;
@@ -120,6 +122,13 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
       });
     }
 
+    const socketConstructor: typeof webSocketConstructor = recordSocket
+      ? (url, options) => {
+          const socket = webSocketConstructor(url, options);
+          observeWebSocket(socket, recordSocket, isRpcAckFrame);
+          return socket;
+        }
+      : webSocketConstructor;
     const result = yield* Effect.scoped(
       Effect.gen(function* () {
         const protocolContext = yield* Layer.build(
@@ -137,7 +146,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
                   openTimeout: SOCKET_OPEN_TIMEOUT,
                   ...(prepared.socketHeaders ? { headers: prepared.socketHeaders } : {}),
                 }).pipe(
-                  Layer.provide(Layer.succeed(Socket.WebSocketConstructor, webSocketConstructor)),
+                  Layer.provide(Layer.succeed(Socket.WebSocketConstructor, socketConstructor)),
                 ),
                 RpcSerialization.layerJson,
               ),

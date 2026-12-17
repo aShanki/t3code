@@ -27,6 +27,12 @@ import { LegendList } from "@legendapp/list/react-native";
 import { WebView } from "react-native-webview";
 import * as Clipboard from "expo-clipboard";
 
+import {
+  mergeWebViewSocketCounters,
+  syncWebViewSocketPhase,
+  trackWebViewSocketPhase,
+  webViewSocketKey,
+} from "../../connection/socket-telemetry";
 import { AppText } from "../../components/ui/AppText";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { Sheet } from "../../components/ui/Sheet";
@@ -130,7 +136,7 @@ function offerDownload(download: PreviewStreamDownload, m: M) {
 const MAX_REFUSALS = 3;
 
 export function PreviewStreamWebView(
-  props: Omit<PreviewStreamConfiguration, "access" | "labels"> &
+  props: Omit<PreviewStreamConfiguration, "access" | "labels" | "socketTelemetryKey"> &
     Omit<NativeStreamBridge, "onUnauthorized" | "onRefused"> & {
       readonly environmentId: EnvironmentId;
       readonly paused?: boolean;
@@ -180,8 +186,10 @@ export function PreviewStreamWebView(
 
 function AuthorizedPreviewStream({
   ref,
+  environmentId,
   ...props
-}: Omit<PreviewStreamConfiguration, "labels"> & NativeStreamBridge) {
+}: Omit<PreviewStreamConfiguration, "labels" | "socketTelemetryKey"> &
+  NativeStreamBridge & { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const [attempt, setAttempt] = useState(0);
   const [previousAccess, setPreviousAccess] = useState(props.access);
@@ -192,7 +200,9 @@ function AuthorizedPreviewStream({
   }
   const processRetried = useRef(false);
   const unauthorized = useRef(0);
+  const socketKey = webViewSocketKey("preview", environmentId);
   const configuration = JSON.stringify({
+    ...(socketKey ? { socketTelemetryKey: socketKey } : {}),
     access: props.access,
     threadId: props.threadId,
     tabId: props.tabId,
@@ -211,6 +221,7 @@ function AuthorizedPreviewStream({
       {...props}
       ref={ref}
       configuration={configuration}
+      socketKey={socketKey}
       onUnauthorized={() => {
         const refusals = ++unauthorized.current;
         if (refusals >= MAX_REFUSALS) return false;
@@ -239,6 +250,7 @@ function AuthorizedPreviewStream({
 function PreviewStreamDocumentView({
   ref,
   configuration,
+  socketKey,
   interactive,
   background,
   compact,
@@ -255,6 +267,7 @@ function PreviewStreamDocumentView({
   onRecoverProcess,
 }: Omit<NativeStreamBridge, "onUnauthorized" | "onRefused"> & {
   readonly configuration: string;
+  readonly socketKey: string | undefined;
   readonly interactive: boolean;
   readonly background: string;
   readonly onUnauthorized: () => boolean;
@@ -341,15 +354,17 @@ function PreviewStreamDocumentView({
   useLayoutEffect(() => {
     active.current = true;
     const view = webView.current;
+    const appState = socketKey ? trackWebViewSocketPhase(view) : undefined;
     bootstrapTimer.current = setTimeout(bootstrapTimedOut, 15_000);
     return () => {
+      appState?.remove();
       if (bootstrapTimer.current !== null) clearTimeout(bootstrapTimer.current);
       bootstrapTimer.current = null;
       active.current = false;
       view?.injectJavaScript("window.T3PreviewStream?.stop(); true;");
       streamEnded();
     };
-  }, []);
+  }, [socketKey]);
   const source = {
     html: previewStreamDocument(
       configuration,
@@ -410,15 +425,19 @@ function PreviewStreamDocumentView({
           onHttpError={() =>
             fail(messages(msg("Browser viewer could not load. Reconnect to try again.")))
           }
+          {...(socketKey ? { onLoadEnd: () => syncWebViewSocketPhase(webView.current) } : {})}
           onContentProcessDidTerminate={processTerminated}
           onRenderProcessGone={processTerminated}
           onShouldStartLoadWithRequest={(request) =>
             request.url === "about:blank" || request.url === source.baseUrl
           }
           onMessage={(event) => {
-            if (!active.current || failed.current) return;
             const message = previewStreamMessage(event.nativeEvent.data);
-            if (message === null) return;
+            if (message?.type === "socketTelemetry") {
+              mergeWebViewSocketCounters(socketKey, message.sockets);
+              return;
+            }
+            if (!active.current || failed.current || message === null) return;
             switch (message.type) {
               case "control": {
                 setControl(message);
