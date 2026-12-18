@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: rajesh-chat-remote-build.sh <version-code> [--publish]
-# On rajesh-gb-2, provision a JDK, Android SDK, and Vite+ under /root/rajesh-chat-build.
+# On rajesh-gb-1, provision a JDK, Android SDK, and Vite+ under /root/rajesh-chat-build.
 # Put ktlint and detekt in bin/ and set org.gradle.workers.max=4 in gradle/gradle.properties.
 set +x
 set -euo pipefail
@@ -16,7 +16,7 @@ if [[ ! "$version_code" =~ ^[1-9][0-9]*$ ]] || (( $# != 1 + ${#publish[@]} )); t
   exit 1
 fi
 
-readonly host=rajesh-gb-2
+readonly host=rajesh-gb-1
 readonly base=/root/rajesh-chat-build
 root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 commit="$(git -C "$root" rev-parse HEAD)"
