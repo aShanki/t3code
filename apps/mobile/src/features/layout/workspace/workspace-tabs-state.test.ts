@@ -2,7 +2,7 @@ import * as NodeModule from "node:module";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { act, createElement, useContext, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { AndroidHomeFabLayout } from "../../home/AndroidHomeFab.android";
 import { WorkspaceRootScreen } from "./WorkspaceRootScreen.android";
 import { WorkspaceTabsContext } from "./WorkspaceTabsContext";
@@ -15,21 +15,11 @@ import {
 import {
   initialWorkspaceTabsState,
   workspaceTabsReducer,
-  workspaceUsesColumns,
   type WorkspaceTab,
   type WorkspaceTabsState,
 } from "./workspace-tabs-state";
 
 describe("workspace root navigation", () => {
-  it("pairs Settings, chats and pull requests with a detail column, and keeps Usage one page", () => {
-    expect(workspaceUsesColumns("chat")).toBe(false);
-    expect(workspaceUsesColumns("usage")).toBe(false);
-    expect(workspaceUsesColumns("workflows")).toBe(false);
-    expect(workspaceUsesColumns("usage", true)).toBe(true);
-    expect(workspaceUsesColumns("threads")).toBe(true);
-    expect(workspaceUsesColumns("pullRequests")).toBe(true);
-  });
-
   it("retains separate queries and positions across tabs, and cancels only the current search", () => {
     let state = initialWorkspaceTabsState();
     state = workspaceTabsReducer(state, { type: "scroll", tab: "threads", offset: 640 });
@@ -210,13 +200,6 @@ vi.mock("../../../components/ui/useAndroidControlSizing", () => ({
   useAndroidControlSizing: () => ({ fabClearance: 64, iconSize: 24, scale: 1, fabSize: 56 }),
 }));
 vi.mock("../../home/HomeRouteScreen", () => ({ HomeRouteScreen: () => null }));
-vi.mock("../../assistant-chat/ChatTabScreen", () => ({
-  ChatTabScreen: function ChatProbe() {
-    const { bottom } = useSafeAreaInsets();
-    return createElement("div", { "data-bottom-inset": bottom }, "Rajesh chat");
-  },
-}));
-vi.mock("../../assistant-chat/assistant-chat-state", () => ({ useRajeshChat: () => null }));
 vi.mock("../../pull-requests/PullRequestFilterMenuContext", () => ({
   PullRequestFilterMenuProvider: ({ children }: { children: ReactNode }) =>
     createElement("div", null, children),
@@ -281,23 +264,6 @@ it("Back from the Pulls tab returns to Threads instead of leaving the app", asyn
 
   expect(pressBack()).toBe(true);
   expect(opened).toEqual(["threads"]);
-});
-
-it("keeps the Rajesh composer above floating tabs without the thread compose button", async () => {
-  using _actEnvironment = setup(false, true, selected("chat"));
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
-  await act(async () => root.render(createElement(WorkspaceRootScreen)));
-
-  const chat = container.querySelector("[data-bottom-inset]");
-  expect(chat?.textContent).toBe("Rajesh chat");
-  expect(chat?.getAttribute("data-bottom-inset")).toBe(
-    String(24 + FLOATING_TABS.bottom + FLOATING_TABS.edge + 56),
-  );
-  expect(mocks.renderedPressables).not.toContainEqual(
-    expect.objectContaining({ accessibilityLabel: "New thread" }),
-  );
 });
 
 it("aligns split-view floating compose FAB with listPaneWidth and avoids doubling bottomClearance when nested disabled", async () => {

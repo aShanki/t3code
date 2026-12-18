@@ -8,13 +8,11 @@
 # The app updates itself from the release tagged rajesh-chat-v<version-code>, so the code must be
 # higher than every published one. The signing key never enters the repository or GitHub:
 #   RAJESH_CHAT_SIGN            command run as `$RAJESH_CHAT_SIGN <unsigned.apk> <signed.apk>`
-#   EXPO_PUBLIC_RAJESH_GATEWAY  gateway address built into the app
 #   ANDROID_HOME                Android SDK with build-tools
 #   RAJESH_CHAT_ABIS            optional, defaults to arm64-v8a,x86_64: phones use arm64, and
 #                               x86_64 lets an emulator run a release before a phone installs it
 #   T3CODE_ANDROID_GOOGLE_SERVICES_FILE
-#                               Firebase client config (google-services.json) for this package,
-#                               from the project whose service account the gateway sends with.
+#                               Firebase client config (google-services.json) for this package.
 #                               Without it the build cannot receive push notifications.
 set -euo pipefail
 
@@ -67,7 +65,6 @@ if "$publish"; then
 fi
 
 build_apk() (
-  : "${EXPO_PUBLIC_RAJESH_GATEWAY:?}"
   if "$publish"; then
     [[ -f "${T3CODE_ANDROID_GOOGLE_SERVICES_FILE:-}" ]] ||
       { echo "set T3CODE_ANDROID_GOOGLE_SERVICES_FILE: a published build must receive push" >&2; exit 1; }

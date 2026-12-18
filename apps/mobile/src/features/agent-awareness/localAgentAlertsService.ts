@@ -16,7 +16,6 @@ import type { MutedScheduledTask } from "../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { threadEnvironment } from "../../state/threads";
-import { rajeshPushStatusAtom } from "../assistant-chat/rajesh/rajesh-push";
 import {
   cancelLocalAndroidAgentAlert,
   receiveLocalAndroidAgentAlert,
@@ -37,12 +36,6 @@ import {
 
 const LOCAL_DEVICE_ID = "local-alerts";
 const LOCAL_USER_ID = "local";
-/**
- * Rajesh pushes its own account of a task's question, finish or failure, usually within 15
- * seconds and with what the agent said. This device's alert waits this long for it, and shows
- * only when none came. An approval never waits: the agent is blocked until the user acts.
- */
-const RAJESH_ACCOUNT_WAIT_MS = 45_000;
 
 interface LocalAlertInputs {
   readonly enabled: boolean;
@@ -109,8 +102,6 @@ export function installLocalAgentAlerts(): () => void {
     observations: ReadonlyMap<EnvironmentId, ReadonlyMap<string, LocalAgentRow>>,
   ) => {
     const nowMs = Date.now();
-    const rajeshWaitMs =
-      appAtomRegistry.get(rajeshPushStatusAtom) === "on" ? RAJESH_ACCOUNT_WAIT_MS : 0;
     const phases = new Map(
       Array.from(observations.values()).flatMap((rows) =>
         Array.from(rows, ([slot, row]) => [slot, row.phase] as const),
@@ -161,10 +152,10 @@ export function installLocalAgentAlerts(): () => void {
       );
       if (!enabled) continue;
       for (const row of decision.rows) {
-        alert(environmentId, row, row.phase === "waiting_for_approval" ? 0 : rajeshWaitMs);
+        alert(environmentId, row, 0);
       }
       for (const row of decision.completions) {
-        alert(environmentId, row, Math.max(COMPLETION_CONFIRM_MS, rajeshWaitMs));
+        alert(environmentId, row, COMPLETION_CONFIRM_MS);
       }
     }
   };

@@ -59,11 +59,9 @@ export function linkedThreadStep(
 
 export function returnToAndroidWorkspaceList(
   navigation: RootStackNavigation & { readonly goBack: () => void },
-  onReturnHome?: () => void,
 ) {
   const state = navigation.getState();
   const index = state ? androidWorkspaceBackTarget(state) : -1;
-  if (!state || index < 0 || state.routes[index]?.name === "Home") onReturnHome?.();
   if (!state || index < 0) return resetAndroidWorkspace(navigation);
   if (index === state.index - 1) return navigation.goBack();
   resetRootStack(navigation, () => ({ ...state, index, routes: state.routes.slice(0, index + 1) }));

@@ -1712,7 +1712,7 @@ function MarkdownDetailsFold(props: {
   );
 }
 
-export function useMarkdownStyles(): MarkdownStyleSets {
+function useMarkdownStyles(): MarkdownStyleSets {
   const { appearance, fontFamilies, monoFontFamily } = useAppearancePreferences();
   const nativeMarkdownTypography = resolveNativeMarkdownTypography(appearance.baseFontSize);
   const theme = useUniwindTheme();

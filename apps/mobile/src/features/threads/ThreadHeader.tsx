@@ -1,4 +1,3 @@
-import { useRoute } from "@react-navigation/native";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
@@ -40,7 +39,6 @@ import {
   useThreadGitMenuDefinition,
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
-import { threadReturnTab } from "./thread-route-state";
 import { useThreadDevicesEntry } from "../devices/useThreadDevicesEntry";
 
 export function ThreadHeader(props: {
@@ -59,7 +57,7 @@ export function ThreadHeader(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const goBack = useWorkspaceBackNavigation(threadReturnTab(useRoute().params));
+  const goBack = useWorkspaceBackNavigation();
   const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);

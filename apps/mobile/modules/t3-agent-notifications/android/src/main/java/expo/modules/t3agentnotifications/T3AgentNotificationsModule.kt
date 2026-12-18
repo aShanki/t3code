@@ -87,18 +87,5 @@ class T3AgentNotificationsModule : Module() {
       AgentNotifications.setThreadOnScreen(path)
       if (path != null) appContext.reactContext?.let { AgentNotifications.cardsSeen(it, path) }
     }
-
-    Function("setChatPush") { scheme: String? ->
-      appContext.reactContext?.let { AgentNotifications.setChatPush(it, scheme) }
-    }
-
-    Function("setChatOnScreen") { visible: Boolean ->
-      AgentNotifications.setChatOnScreen(visible)
-      if (visible) appContext.reactContext?.let { AgentNotifications.cardsSeen(it, "/chat") }
-    }
-
-    Function("cancelCard") { slot: String ->
-      appContext.reactContext?.let { AgentNotifications.cancelCard(it, slot) }
-    }
   }
 }

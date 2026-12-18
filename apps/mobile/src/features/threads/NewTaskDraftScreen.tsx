@@ -5,7 +5,7 @@ import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMar
 import { DraftThreadHeader } from "./DraftThreadHeader";
 import { useComposerAttachmentActions } from "../../state/use-composer-attachment-actions";
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
-import { submittedThreadParams, threadReturnTab } from "./thread-route-state";
+import { submittedThreadParams } from "./thread-route-state";
 import { ThreadScreenBinding, ThreadScreenFallback } from "./ThreadScreenHost";
 import { draftThreadShell } from "./draft-thread-shell";
 import { useRememberThreadProject } from "./useRememberThreadProject";
@@ -76,7 +76,7 @@ import {
   isModelSelectionUnavailable,
   resolveSelectableModelSelection,
 } from "../../lib/modelOptions";
-import { enqueueThreadOutboxMessage, type QueuedThreadMessage } from "../../state/thread-outbox";
+import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
 import {
   useRemoteConnections,
   useRemoteEnvironmentRuntime,
@@ -167,7 +167,6 @@ export function NewTaskDraftScreen(props: {
   };
   readonly draftId?: string;
   readonly incomingShareId?: string;
-  readonly onQueued?: (message: QueuedThreadMessage) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -176,8 +175,8 @@ export function NewTaskDraftScreen(props: {
   const flow = useNewTaskFlow();
   const navigation = useNavigation();
   const isFocused = useIsFocused();
+  const goBack = useWorkspaceBackNavigation();
   const currentRoute = useRoute();
-  const goBack = useWorkspaceBackNavigation(threadReturnTab(currentRoute.params));
   const flowKey = newTaskFlowKey(currentRoute);
   const { getShare, isLoading: isIncomingShareInboxLoading } = useIncomingShare();
   const { projectScopes, selectedProject, selectedProjectKey, setProject } = flow;
@@ -718,7 +717,6 @@ export function NewTaskDraftScreen(props: {
       );
       return null;
     }
-    props.onQueued?.(message);
     promptInputRef.current?.blur();
     navigation.dispatch(
       CommonActions.setParams(

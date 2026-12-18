@@ -39,13 +39,12 @@ trap 'exit 143' TERM
 (
   # shellcheck source=/dev/null
   . "$release_env"
-  : "${EXPO_PUBLIC_RAJESH_GATEWAY:?}" "${T3CODE_ANDROID_GOOGLE_SERVICES_FILE:?}"
-  printf '%s' "$EXPO_PUBLIC_RAJESH_GATEWAY" > "$stage/gateway"
+  : "${T3CODE_ANDROID_GOOGLE_SERVICES_FILE:?}"
   install -m 600 "$T3CODE_ANDROID_GOOGLE_SERVICES_FILE" "$stage/google-services.json"
 )
 
 remote_run="$(ssh -nT "$host" "umask 077; install -d -m 700 '$base/config' && mktemp -d '$base/config/build.XXXXXX'")"
-scp -q "$stage/gateway" "$stage/google-services.json" "$host:$remote_run/"
+scp -q "$stage/google-services.json" "$host:$remote_run/"
 ssh -nT "$host" "umask 077; flock '$base/repo.lock' git init -q '$base/repo'"
 git -C "$root" push --progress --no-verify --receive-pack="git -c receive.shallowUpdate=true receive-pack" \
   "$host:$base/repo" "+$commit:refs/heads/rajesh-build"
@@ -91,7 +90,7 @@ SECONDS=0
 "${runner[@]}" vp env use "$(jq -r '.engines.node' package.json)"
 "${runner[@]}" vp install --frozen-lockfile
 "${runner[@]}" ./node_modules/.bin/effect-tsgo tsrs --noEmit -p apps/mobile/tsconfig.json
-"${runner[@]}" vp test run apps/mobile/src/features/assistant-chat apps/mobile/src/features/updates \
+"${runner[@]}" vp test run apps/mobile/src/features/updates \
   apps/mobile/src/features/agent-awareness apps/mobile/src/features/layout/workspace
 "${runner[@]}" node --test scripts/rajesh-telemetry-receiver.test.mjs
 "${runner[@]}" vp run lint:mobile
@@ -99,7 +98,6 @@ SECONDS=0
 # Some Gradle projects build inside node_modules. Preserve directories shipped by pnpm.
 build_dirs > "$run/existing-build-dirs"
 validation_seconds="$SECONDS"
-export EXPO_PUBLIC_RAJESH_GATEWAY="$(cat "$run/gateway")"
 export T3CODE_ANDROID_GOOGLE_SERVICES_FILE="$run/google-services.json"
 "${runner[@]}" scripts/rajesh-chat-release.sh "$version_code" --build-only "$run/app-release.apk"
 printf 'Linux build took %s seconds (%s seconds including install and checks)\n' \

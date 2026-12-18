@@ -59,7 +59,7 @@ jobs:
         if: steps.upstream.outputs.behind == 'true'
         run: |
           ./node_modules/.bin/effect-tsgo tsrs --noEmit -p apps/mobile/tsconfig.json
-          vp test run apps/mobile/src/features/assistant-chat apps/mobile/src/features/updates
+          vp test run apps/mobile/src/features/updates
       - name: Report the pending release
         if: steps.upstream.outputs.behind == 'true'
         env:

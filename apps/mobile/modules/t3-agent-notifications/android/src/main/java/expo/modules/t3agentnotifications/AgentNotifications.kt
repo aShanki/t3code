@@ -25,10 +25,10 @@ import java.security.MessageDigest
 
 class AgentMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
-    when (remoteMessage.data["t3_kind"]) {
-      "agent_activity" -> AgentNotifications.receive(this, remoteMessage.data)
-      "chat_message" -> AgentNotifications.receiveChat(this, remoteMessage.data)
-      else -> super.onMessageReceived(remoteMessage)
+    if (remoteMessage.data["t3_kind"] == "agent_activity") {
+      AgentNotifications.receive(this, remoteMessage.data)
+    } else {
+      super.onMessageReceived(remoteMessage)
     }
   }
 }
@@ -51,8 +51,6 @@ object AgentNotifications {
   private const val LOCAL_STORE = "t3-agent-notifications-local"
   private const val ACTIVITY_CHANNEL = "agent-activity"
   private const val ALERT_CHANNEL = "agent-alerts"
-  private const val CHAT_CHANNEL = "chat-messages"
-  private const val CHAT_PATH = "/chat"
   private const val ACTIVITY_TAG = "t3-agent-activity"
   private const val ALERT_TAG = "t3-agent-alert"
   private const val ALERT_ID_EXTRA = "t3AlertId"
@@ -173,55 +171,14 @@ object AgentNotifications {
     }
   }
 
-  /**
-   * A personal fork's own server pushes its chat's messages. `scheme` is kept on disk because
-   * a push can arrive with no JavaScript running; clearing it turns these pushes off.
-   */
-  fun setChatPush(context: Context, scheme: String?) {
-    context.getSharedPreferences(LOCAL_STORE, Context.MODE_PRIVATE).edit().apply {
-      if (scheme == null) remove("chatScheme") else putString("chatScheme", scheme)
-    }.apply()
-    if (scheme == null) AgentCards.clear(context)
-  }
-
-  @Synchronized
-  fun receiveChat(context: Context, data: Map<String, String>) {
-    val prefs = context.getSharedPreferences(LOCAL_STORE, Context.MODE_PRIVATE)
-    val scheme = prefs.getString("chatScheme", null) ?: return
-    val sentAt = data["sent_at"]?.toLongOrNull()
-    if (sentAt == null ||
-      System.currentTimeMillis() - sentAt !in -MAX_MESSAGE_AGE_MS..MAX_MESSAGE_AGE_MS ||
-      !NotificationManagerCompat.from(context).areNotificationsEnabled()
-    ) {
-      return
-    }
-    channels(context)
-    if (Build.VERSION.SDK_INT >= 26) {
-      manager(context).createNotificationChannel(
-        NotificationChannel(CHAT_CHANNEL, "Chat messages", NotificationManager.IMPORTANCE_HIGH)
-      )
-    }
-    // The server's account of a task replaces this device's own alert for it, held or shown.
-    data["alert_slot"]?.let { cancelLater(it) }
-    showAlert(context, prefs, scheme, data + mapOf("alert_group" to CHAT_CHANNEL), CHAT_CHANNEL)
-  }
-
   @Volatile private var threadOnScreen: String? = null
-
-  @Volatile private var chatOnScreen = false
 
   fun setThreadOnScreen(path: String?) {
     threadOnScreen = path
   }
 
-  fun setChatOnScreen(visible: Boolean) {
-    chatOnScreen = visible
-  }
-
-  /** Opening a thread or the chat clears the cards that led there. */
+  /** Opening a thread clears the cards that led there. */
   fun cardsSeen(context: Context, path: String) = AgentCards.seen(context, path)
-
-  fun cancelCard(context: Context, slot: String) = AgentCards.cancel(context, slot)
 
   @Synchronized
   fun dismiss(context: Context) {
@@ -284,10 +241,7 @@ object AgentNotifications {
         Lifecycle.State.RESUMED
       )
       val visibleThread = threadOnScreen
-      val onScreen = resumed && (
-        (visibleThread != null && data["alert_path"] == visibleThread) ||
-          (chatOnScreen && data["alert_path"] == CHAT_PATH)
-        )
+      val onScreen = resumed && visibleThread != null && data["alert_path"] == visibleThread
       val current = channel != ALERT_CHANNEL || advanceThreadAlert(prefs, data)
       if (!onScreen && current) {
         postAlert(context, scheme, data, alertId, channel)
@@ -314,7 +268,7 @@ object AgentNotifications {
     channel: String = ALERT_CHANNEL
   ) {
     if (AgentCards.handles(data)) {
-      AgentCards.post(context, scheme, data, channel)
+      AgentCards.post(context, scheme, data)
       return
     }
     val title = data["alert_title"].orEmpty().take(120)
@@ -569,8 +523,7 @@ object AgentNotifications {
     id: Int
   ): PendingIntent? {
     val threadPath = path?.takeIf { it.startsWith("/threads/") }
-    val chatPath = path?.takeIf { it == CHAT_PATH || it.startsWith(AgentCards.INBOX_PATH) }
-    val route = threadPath?.takeUnless { it.contains('?') || it.contains('#') } ?: chatPath ?: "/"
+    val route = threadPath?.takeUnless { it.contains('?') || it.contains('#') } ?: "/"
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
       ?: return null
     intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse("$scheme:/$route"))

@@ -14,8 +14,6 @@ import { WorkspaceEmptyDetail } from "../WorkspaceEmptyDetail";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
 import { HomeRouteScreen } from "../../home/HomeRouteScreen";
-import { ChatTabScreen } from "../../assistant-chat/ChatTabScreen";
-import { useRajeshChat } from "../../assistant-chat/assistant-chat-state";
 import { PullRequestsScreen } from "../../pull-requests/PullRequestsScreen";
 import { ListSearchToolbar } from "./ListSearchToolbar.android";
 import { IssuesScreen } from "../../issues/IssuesScreen";
@@ -67,14 +65,6 @@ function WorkspaceRoot() {
         : fabClearance + 16;
     return { ...controls, bottomClearance };
   }, [controls, layout.usesSplitView, floatingTabsEnabled, insets.bottom, fabClearance, fabSize]);
-  const chatInsets = useMemo(
-    () =>
-      !layout.usesSplitView && floatingTabsEnabled
-        ? { ...paneInsets, bottom: paneContext.bottomClearance }
-        : paneInsets,
-    [layout.usesSplitView, floatingTabsEnabled, paneContext.bottomClearance, paneInsets],
-  );
-  const rajeshChat = useRajeshChat();
   const selectTab = useSelectWorkspaceTab();
   // Tabs are panes of Home, not routes, so Back has nothing to pop and would leave the app.
   // An open search keeps Back for itself.
@@ -89,10 +79,6 @@ function WorkspaceRoot() {
   const renderPane = (tab: WorkspaceTab) =>
     tab === "threads" ? (
       <HomeRouteScreen />
-    ) : tab === "chat" ? (
-      <WorkspacePageFrame width={workspacePageWidth ?? null}>
-        <ChatTabScreen />
-      </WorkspacePageFrame>
     ) : tab === "usage" || tab === "workflows" ? (
       <WorkspacePageFrame width={workspacePageWidth ?? null}>
         <WorkspaceExtraTab tab={tab} />
@@ -141,28 +127,22 @@ function WorkspaceRoot() {
             {layout.usesSplitView ? <View className="flex-1 bg-screen" /> : <WorkspaceNoTabs />}
           </SafeAreaInsetsContext>
         ) : (
-          <WorkspaceAppBarScope enabled={!layout.usesSplitView && !(tab === "chat" && rajeshChat)}>
+          <WorkspaceAppBarScope enabled={!layout.usesSplitView}>
             <SafeAreaInsetsContext value={paneInsets}>
               <WorkspaceTabPanes
                 tabs={TABS}
                 selected={tab}
-                renderTab={(tab) =>
-                  tab === "chat" ? (
-                    <SafeAreaInsetsContext value={chatInsets}>
+                renderTab={(tab) => (
+                  <WorkspaceTabsContext value={paneContext}>
+                    <AndroidHomeFabLayout
+                      disabled={layout.usesSplitView}
+                      reserveSafeAreaBottom={!workspaceUsesColumns(tab)}
+                      onStartNewTask={startNewTask}
+                    >
                       {renderPane(tab)}
-                    </SafeAreaInsetsContext>
-                  ) : (
-                    <WorkspaceTabsContext value={paneContext}>
-                      <AndroidHomeFabLayout
-                        disabled={layout.usesSplitView}
-                        reserveSafeAreaBottom={!workspaceUsesColumns(tab)}
-                        onStartNewTask={startNewTask}
-                      >
-                        {renderPane(tab)}
-                      </AndroidHomeFabLayout>
-                    </WorkspaceTabsContext>
-                  )
-                }
+                    </AndroidHomeFabLayout>
+                  </WorkspaceTabsContext>
+                )}
               />
             </SafeAreaInsetsContext>
           </WorkspaceAppBarScope>

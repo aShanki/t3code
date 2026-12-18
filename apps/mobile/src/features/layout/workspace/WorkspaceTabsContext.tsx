@@ -1,15 +1,6 @@
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
-import {
-  createContext,
-  use,
-  useEffect,
-  useMemo,
-  useState,
-  type Dispatch,
-  type ReactNode,
-} from "react";
-import { Platform } from "react-native";
+import { createContext, use, useMemo, useState, type Dispatch, type ReactNode } from "react";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -41,12 +32,6 @@ export const WorkspaceTabsContext = createContext<{
   /** Leaves search and returns the list to where it was when search began. */
   readonly cancelSearch: (tab: WorkspaceSearchTab) => void;
 } | null>(null);
-
-/** A tab asked for from outside the tree, such as by a notification tap; cleared once selected. */
-export const requestedWorkspaceTabAtom = Atom.make<WorkspaceTab | null>(null).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("mobile:workspace-tabs:requested"),
-);
 
 const noWorkspaceTabsAtom = Atom.make<WorkspaceTabsState | null>(null);
 
@@ -84,7 +69,6 @@ function resolveWorkspaceTabsSelection(
     saved?.hiddenNavigationTabs,
     state.selectedTab,
     saved?.sharedSlotTab,
-    Platform.OS,
   );
   const selected = resolveSelectedNavigationTab(order, hidden, state.selectedTab);
   return selected && selected !== state.selectedTab
@@ -97,7 +81,6 @@ function resolveWorkspaceTabsSelection(
 function createWorkspaceTabsModel(selectedTab?: WorkspaceTab) {
   const stored = Atom.make(initialWorkspaceTabsState(selectedTab));
   const scrollOffsets: Record<WorkspaceSearchTab, number> = {
-    chat: 0,
     threads: 0,
     pullRequests: 0,
     issues: 0,
@@ -123,9 +106,7 @@ export function WorkspaceTabsProvider(props: {
   readonly initialTab?: WorkspaceTab;
 }) {
   const registry = use(RegistryContext);
-  const [model] = useState(() =>
-    createWorkspaceTabsModel(registry.get(requestedWorkspaceTabAtom) ?? props.initialTab),
-  );
+  const [model] = useState(() => createWorkspaceTabsModel(props.initialTab));
   // Keeps the tab state alive without re-rendering this provider on each change.
   useAtomMount(model.resolved);
   const savePreferences = useAtomCommand(saveMobilePreferences);
@@ -134,16 +115,6 @@ export function WorkspaceTabsProvider(props: {
     if (action.type === "select" && isSharedSlotTab(action.tab))
       void savePreferences({ sharedSlotTab: action.tab });
   };
-  const requested = useAtomValue(requestedWorkspaceTabAtom);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies a tab selection requested outside React, by a notification tap
-  useEffect(() => {
-    if (requested === null) return;
-    registry.set(
-      model.stored,
-      workspaceTabsReducer(registry.get(model.resolved), { type: "select", tab: requested }),
-    );
-    registry.set(requestedWorkspaceTabAtom, null);
-  }, [requested, registry, model]);
   const context = {
     stateAtom: model.resolved,
     dispatch,

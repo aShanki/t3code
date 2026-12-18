@@ -133,22 +133,6 @@ const ThreadProject = Schema.Struct({
   projectId: Schema.NonEmptyString,
 });
 const isThreadProject = Schema.is(ThreadProject);
-/** The thread the Chat tab shows; the primer is the instruction message that started it. */
-const AssistantChat = Schema.Struct({
-  environmentId: Schema.NonEmptyString,
-  threadId: Schema.NonEmptyString,
-  primerMessageId: Schema.optional(Schema.NonEmptyString),
-});
-export type AssistantChat = typeof AssistantChat.Type;
-const isAssistantChat = Schema.is(AssistantChat);
-/** The Chat tab backed by the owner's Rajesh personal chat, through a Rajesh Code gateway. */
-const RajeshChat = Schema.Struct({
-  baseUrl: Schema.NonEmptyString,
-  taskKey: Schema.NonEmptyString,
-});
-export type RajeshChat = typeof RajeshChat.Type;
-const isRajeshChat = Schema.is(RajeshChat);
-
 const MutedScheduledTask = Schema.Struct({
   environmentId: EnvironmentId,
   taskId: ScheduledTaskId,
@@ -228,13 +212,9 @@ export interface Preferences {
   readonly workflowQuestionKind?: string;
   readonly useLastProjectForNewThreads?: boolean;
   readonly lastThreadProject?: typeof ThreadProject.Type;
-  readonly assistantChat?: AssistantChat | undefined;
-  readonly rajeshChat?: RajeshChat | undefined;
   /** Personal forks: alerts raised on this device from its environment connections. */
   readonly localAgentAlertsEnabled?: boolean;
   readonly mutedScheduledTasks?: readonly MutedScheduledTask[];
-  /** Rajesh chat: messages and task updates pushed by the gateway. On unless turned off. */
-  readonly rajeshPushEnabled?: boolean;
   readonly modelFavorites?: ReadonlyArray<{
     readonly provider: ProviderInstanceId;
     readonly model: string;
@@ -351,11 +331,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     workflowQuestionKind?: string;
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
-    assistantChat?: AssistantChat;
-    rajeshChat?: RajeshChat;
     localAgentAlertsEnabled?: boolean;
     mutedScheduledTasks?: readonly MutedScheduledTask[];
-    rajeshPushEnabled?: boolean;
     modelFavorites?: Preferences["modelFavorites"];
     threadListSettledShelfExpanded?: boolean;
     threadListSnoozedShelfExpanded?: boolean;
@@ -576,15 +553,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (Array.isArray(parsed.mutedScheduledTasks)) {
     preferences.mutedScheduledTasks = parsed.mutedScheduledTasks.filter(isMutedScheduledTask);
-  }
-  if (typeof parsed.rajeshPushEnabled === "boolean") {
-    preferences.rajeshPushEnabled = parsed.rajeshPushEnabled;
-  }
-  if (isRajeshChat(parsed.rajeshChat)) {
-    preferences.rajeshChat = parsed.rajeshChat;
-  }
-  if (isAssistantChat(parsed.assistantChat)) {
-    preferences.assistantChat = parsed.assistantChat;
   }
   if (isThreadProject(parsed.lastThreadProject)) {
     preferences.lastThreadProject = parsed.lastThreadProject;

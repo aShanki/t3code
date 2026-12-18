@@ -34,14 +34,6 @@ import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { filterSettingsSections } from "./settings-search";
 import { usePaneRole } from "../../components/ui/Pane";
 import { isPersonalFork } from "../../lib/personalFork";
-import { useRajeshChat, useSetRajeshChat } from "../assistant-chat/assistant-chat-state";
-import {
-  logoutRajesh,
-  readRajeshToken,
-  writeRajeshToken,
-} from "../assistant-chat/rajesh/rajesh-gateway";
-import { resetRajeshDeviceKey } from "../assistant-chat/rajesh/rajesh-device-key";
-import * as Dialog from "../../components/ui/Dialog";
 import { checkRajeshUpdate, isRajeshUpdater } from "../updates/rajesh-updates";
 import { useGT, useMessages } from "gt-react-native";
 import { openAccount } from "../layout/account-presentation";
@@ -184,8 +176,6 @@ function environmentsRow(label: string, count: number): SettingsListRow {
 }
 
 function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
-  const rajesh = useRajeshChat();
-  const setRajesh = useSetRajeshChat();
   const gt = useGT();
   const m = useMessages();
   // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
@@ -213,33 +203,6 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
                   icon: "arrow.clockwise" as const,
                   label: gt`Check for app updates`,
                   onPress: () => void checkRajeshUpdate(true),
-                },
-              ]
-            : []),
-          ...(rajesh
-            ? [
-                {
-                  id: "disconnect-rajesh",
-                  icon: "person.crop.circle" as const,
-                  label: gt`Disconnect Rajesh`,
-                  onPress: () =>
-                    Dialog.confirm({
-                      title: gt`Disconnect Rajesh?`,
-                      message: gt`This device's session is revoked. Your chat continues in Discord.`,
-                      confirmText: gt`Disconnect`,
-                      destructive: true,
-                      onConfirm: () => {
-                        void readRajeshToken(rajesh.baseUrl)
-                          .then((token) =>
-                            token ? logoutRajesh(rajesh.baseUrl, token) : undefined,
-                          )
-                          .catch(() => undefined)
-                          .then(() => resetRajeshDeviceKey(rajesh.baseUrl))
-                          .catch(() => undefined);
-                        void writeRajeshToken(rajesh.baseUrl, null);
-                        setRajesh(undefined);
-                      },
-                    }),
                 },
               ]
             : []),
