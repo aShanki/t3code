@@ -2973,7 +2973,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
   if (!isDesktopPreviewVersion(version)) {
-    const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);
+    const updateUrl = yield* Config.String("T3CODE_DESKTOP_UPDATE_URL").pipe(Config.option);
+    // The channel is explicit because electron-builder would name a `-fork.` version's feed "fork".
+    const publishConfig = Option.isSome(updateUrl)
+      ? { provider: "generic", url: updateUrl.value, channel: updateChannel }
+      : yield* resolveGitHubPublishConfig(updateChannel);
     if (publishConfig) {
       buildConfig.publish = [publishConfig];
     } else if (mockUpdates) {

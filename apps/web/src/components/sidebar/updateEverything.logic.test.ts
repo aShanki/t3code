@@ -76,6 +76,8 @@ describe("resolveFleetTargetVersion", () => {
     expect(resolveFleetTargetVersion(offered, "0.1.14-nightly.20261201.5530")).toBe(offered);
     expect(resolveFleetTargetVersion(offered, "0.1.15")).toBe(offered);
     expect(resolveFleetTargetVersion(offered, null)).toBe(offered);
+    const fork = "0.1.17-fork.flarialfleet.8";
+    expect(resolveFleetTargetVersion(fork, "0.1.18")).toBe(fork);
   });
 });
 
