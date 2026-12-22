@@ -7,6 +7,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>/Users/ashank/.local/bin/node</string>
+    <string>--disable-warning=ExperimentalWarning</string>
     <string>/Users/ashank/projects/t3code-rajesh-sync/scripts/fork-rollout.mjs</string>
   </array>
   <key>EnvironmentVariables</key>

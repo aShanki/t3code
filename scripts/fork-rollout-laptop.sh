@@ -98,6 +98,8 @@ PY
     start_desktop
     if ! wait_for "$version"; then
       stop_desktop
+      # A window without a server would keep the single-instance lock from the restored app.
+      systemctl --user stop 'app-t3code-*.service' 'app-com.t3tools.T3Code-*.scope' || true
       rm -f "$data"/statev2.sqlite "$data"/statev2.sqlite-wal "$data"/statev2.sqlite-shm
       cp --reflink=auto "$snapshot"/statev2.sqlite* "$data/"
       mv -f "$previous" "$app"

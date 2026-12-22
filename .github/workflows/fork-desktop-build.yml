@@ -6,7 +6,7 @@ name: Fork desktop build
 on:
   push:
     branches: [rajesh-chat]
-    paths-ignore: ["**.md"]
+    paths-ignore: ["**.md", "scripts/fork-rollout*", "scripts/tech.ashank.*"]
   workflow_dispatch:
 
 permissions:
@@ -69,7 +69,8 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/update-release-package-versions.ts "$VERSION"
-          node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64
+          # With a repository set, the app would look for updates in this fork's phone releases.
+          env -u GITHUB_REPOSITORY node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64
       - name: Launch check
         run: |
           set -euo pipefail
@@ -78,6 +79,7 @@ jobs:
           appimage="$(ls "$GITHUB_WORKSPACE"/release/*.AppImage)"
           chmod +x "$appimage"
           (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract >/dev/null)
+          [[ ! -e "$RUNNER_TEMP/squashfs-root/resources/app-update.yml" ]]
           xvfb-run -a node scripts/smoke-desktop-app.ts --artifacts-dir "$RUNNER_TEMP/launch-check" \
             --executable "$RUNNER_TEMP/squashfs-root/t3code"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
