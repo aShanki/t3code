@@ -62,6 +62,29 @@ function wait(reason) {
   }
 }
 
+/** GitHub sometimes has no Mac runner free and fails the job. A rerun keeps the build's version. */
+function retryFailedBuild() {
+  const [latest] = JSON.parse(
+    run("gh", [
+      "run",
+      "list",
+      "-R",
+      repo,
+      "-w",
+      "fork-desktop-build.yml",
+      "-b",
+      "rajesh-chat",
+      "-L",
+      "1",
+      "--json",
+      "databaseId,conclusion,attempt",
+    ]),
+  );
+  if (latest?.conclusion !== "failure" || latest.attempt >= 3) return;
+  log(`Retrying failed build ${latest.databaseId} (attempt ${latest.attempt + 1}).`);
+  run("gh", ["run", "rerun", String(latest.databaseId), "-R", repo, "--failed"]);
+}
+
 function newestBuild() {
   const [build] = JSON.parse(
     run("gh", [
@@ -280,6 +303,7 @@ async function main() {
     );
     return;
   }
+  retryFailedBuild();
   if (!build || state.failed?.version === build.version) return;
   const macPending = forkNumber(build.version) > forkNumber(macVersion);
   if (!laptopNow) {
