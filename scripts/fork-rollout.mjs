@@ -87,7 +87,9 @@ function retryFailedBuild() {
   const { jobs } = JSON.parse(
     run("gh", ["api", `repos/${repo}/actions/runs/${latest.databaseId}/jobs`]),
   );
-  const noRunner = jobs.every(({ conclusion, runner_id }) => conclusion === "success" || !runner_id);
+  const noRunner = jobs.every(
+    ({ conclusion, runner_id }) => conclusion === "success" || !runner_id,
+  );
   if (latest.attempt >= (noRunner ? 40 : 2)) return;
   log(`Retrying failed build ${latest.databaseId} (attempt ${latest.attempt + 1}).`);
   run("gh", ["run", "rerun", String(latest.databaseId), "-R", repo, "--failed"]);
