@@ -62,7 +62,10 @@ function wait(reason) {
   }
 }
 
-/** GitHub sometimes has no Mac runner free and fails the job. A rerun keeps the build's version. */
+/**
+ * GitHub fails a job after 15 minutes when it has no Mac runner free, which can last for hours. A
+ * job that did run gets one retry. Either way a rerun keeps the build's version.
+ */
 function retryFailedBuild() {
   const [latest] = JSON.parse(
     run("gh", [
@@ -80,7 +83,12 @@ function retryFailedBuild() {
       "databaseId,conclusion,attempt",
     ]),
   );
-  if (latest?.conclusion !== "failure" || latest.attempt >= 3) return;
+  if (latest?.conclusion !== "failure") return;
+  const { jobs } = JSON.parse(
+    run("gh", ["api", `repos/${repo}/actions/runs/${latest.databaseId}/jobs`]),
+  );
+  const noRunner = jobs.every(({ conclusion, runner_id }) => conclusion === "success" || !runner_id);
+  if (latest.attempt >= (noRunner ? 40 : 2)) return;
   log(`Retrying failed build ${latest.databaseId} (attempt ${latest.attempt + 1}).`);
   run("gh", ["run", "rerun", String(latest.databaseId), "-R", repo, "--failed"]);
 }
