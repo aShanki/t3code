@@ -10,7 +10,7 @@ name: Fork desktop build
 on:
   push:
     branches: [rajesh-chat]
-    paths-ignore: ["**.md", "scripts/fork-rollout*", "scripts/tech.ashank.*"]
+    paths-ignore: ["**.md"]
   workflow_dispatch:
 
 permissions:
