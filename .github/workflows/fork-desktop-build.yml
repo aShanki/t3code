@@ -100,8 +100,8 @@ jobs:
           set -euo pipefail
           git init .
           git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$COMMIT"
           git sparse-checkout set --no-cone '/*' '!/.repos/'
-          git fetch --no-tags --depth=1 --filter=blob:none origin "$COMMIT"
           git checkout --detach FETCH_HEAD
       # Runs beside the install below; "Finish build libraries" waits for it.
       - name: Start build libraries
