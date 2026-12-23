@@ -273,13 +273,15 @@ export function startThreadNotifications(
     )
       return;
     const windows = isWindowsPlatform(navigator.platform);
+    const linuxDesktop = window.desktopBridge?.getClientPlatform() === "linux";
     const tag = threadNotificationTag(environmentId, thread.id);
     try {
       const notification = new Notification(title, {
         body: thread.title,
         // Windows closes a toast that reuses a tag as soon as it shows, so its click never fires;
-        // trackNotification closes the thread's previous one instead.
-        tag: windows ? `${tag}-${(notificationSequence += 1)}` : tag,
+        // trackNotification closes the thread's previous one instead. Electron on Linux turns a tag
+        // into a fixed notification id, and KDE drops a notification that reuses a just-closed id.
+        ...(!linuxDesktop && { tag: windows ? `${tag}-${(notificationSequence += 1)}` : tag }),
         silent: true,
         // Windows drops clicks after a toast moves into Notification Center.
         requireInteraction: kind === "completion" && windows,

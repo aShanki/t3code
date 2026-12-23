@@ -512,6 +512,18 @@ it("gives each Windows notification for a thread its own tag and closes the prev
   });
 });
 
+it("leaves Linux desktop notifications untagged, since KDE drops one that reuses an id", async () => {
+  await using app = setup();
+  await using _bridge = stubGlobal("desktopBridge", {
+    getClientPlatform: () => "linux",
+    onNotificationBadgeClear: () => () => undefined,
+  });
+  app.start();
+  state.shells.set("one", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]!.tag).toBe("");
+});
+
 it("follows this tab's project filter without replaying suppressed alerts", async () => {
   await using app = setup();
   app.start();
