@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import {
+  CommandId,
   EnvironmentId,
   MessageId,
   NodeId,
@@ -35,6 +36,7 @@ import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
@@ -1234,6 +1236,79 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
       }).pipe(Effect.provide(layer));
     }),
   );
+
+  it.effect("a webhook an agent creates for its own thread steers unless told to queue", () => {
+    const shell = makeShell({ threadId: parentThreadId, title: "Parent" });
+    return Effect.gen(function* () {
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      yield* threads.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("webhook-parent:create"),
+        threadId: parentThreadId,
+        projectId,
+        title: "Parent",
+        modelSelection: shell.modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const base = { prompt: "Review the round", schedule: { type: "webhook" } } as const;
+      const created = yield* service.scheduleTask(makeScope(), { ...base, clientRequestId: "w" });
+      expect(created.sendMode).toBe("auto");
+      yield* service.updateScheduledTask(makeScope(), {
+        scheduledTaskId: created.scheduledTaskId,
+        sendMode: "queue",
+      });
+      const replayed = yield* service.scheduleTask(makeScope(), { ...base, clientRequestId: "w" });
+      expect(replayed.scheduledTaskId).toBe(created.scheduledTaskId);
+      expect(replayed.sendMode).toBe("queue");
+      const queued = yield* service.scheduleTask(makeScope(), { ...base, sendMode: "queue" });
+      expect(queued.sendMode).toBe("queue");
+      const timed = yield* service.scheduleTask(makeScope(), {
+        ...base,
+        schedule: { type: "interval", everyMs: 3_600_000 },
+      });
+      expect(timed.sendMode).toBe("queue");
+    }).pipe(
+      Effect.provide(
+        layerService({
+          getThreadRecords: () =>
+            Effect.succeed(
+              makeProjection(shell, {
+                runs: [makeRun({ id: activeRunId, ordinal: 1, status: "running" })],
+              }),
+            ),
+          getThreadShell: () => Effect.succeed(shell),
+        }).pipe(
+          Layer.provide(
+            Layer.effect(
+              ProjectService.ProjectService,
+              Effect.map(ProjectService.ProjectService, (real) =>
+                ProjectService.ProjectService.of({
+                  ...real,
+                  getById: () =>
+                    Effect.succeedSome({
+                      id: projectId,
+                      title: "Project",
+                      workspaceRoot: "/work/project",
+                      defaultModelSelection: null,
+                      scripts: [],
+                      createdAt: "2026-01-01T00:00:00.000Z",
+                      updatedAt: "2026-01-01T00:00:00.000Z",
+                      deletedAt: null,
+                    }),
+                }),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  });
 
   it.effect(
     "requestSecret writes pasted values to real files and enforces fields card delivery policy",

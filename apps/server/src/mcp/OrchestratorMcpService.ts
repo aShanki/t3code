@@ -2788,6 +2788,33 @@ const make = Effect.gen(function* () {
               operation: "schedule-task",
             });
       const createdFrom = callerThread(scope);
+      // A replayed key rewrites the task it created, which its user may since have raised or
+      // rebound: that is an edit of the task as it now stands.
+      let replaysTask = false;
+      if (commandId !== undefined) {
+        const replayedId = ScheduledTaskService.scheduledTaskIdForCommand(commandId);
+        const { tasks } = yield* scheduledTasks
+          .list()
+          .pipe(
+            Effect.mapError((error) =>
+              failure("orchestration_error", `Could not load scheduled task: ${error.message}`),
+            ),
+          );
+        const replayed = tasks.find((candidate) => candidate.id === replayedId);
+        if (replayed !== undefined) {
+          yield* requireScheduledTaskWithinLimits(replayed, limits);
+          replaysTask = true;
+        }
+      }
+      // A webhook reports something that just happened, so waiting out a long turn makes it stale.
+      const sendMode =
+        input.sendMode ??
+        (!replaysTask &&
+        input.schedule.type === "webhook" &&
+        bindToCurrentThread &&
+        input.freshSession !== true
+          ? "auto"
+          : undefined);
       const upsertInput: ScheduledTaskUpsertInput = {
         title,
         prompt: input.prompt,
@@ -2804,26 +2831,12 @@ const make = Effect.gen(function* () {
         modelSelection,
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
-        ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
+        ...(sendMode === undefined ? {} : { sendMode }),
         createdBy: "agent",
         creationSource: "mcp",
         ...(createdFrom === undefined ? {} : { createdFrom }),
         ...(commandId === undefined ? {} : { commandId }),
       };
-      // A replayed key rewrites the task it created, which its user may since have raised or
-      // rebound: that is an edit of the task as it now stands.
-      if (commandId !== undefined) {
-        const replayedId = ScheduledTaskService.scheduledTaskIdForCommand(commandId);
-        const { tasks } = yield* scheduledTasks
-          .list()
-          .pipe(
-            Effect.mapError((error) =>
-              failure("orchestration_error", `Could not load scheduled task: ${error.message}`),
-            ),
-          );
-        const replayed = tasks.find((candidate) => candidate.id === replayedId);
-        if (replayed !== undefined) yield* requireScheduledTaskWithinLimits(replayed, limits);
-      }
       const { task } = yield* scheduledTasks
         .upsert(upsertInput)
         .pipe(
