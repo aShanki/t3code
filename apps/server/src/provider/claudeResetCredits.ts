@@ -86,7 +86,7 @@ class ClaudeResetCreditError extends Schema.TaggedError<ClaudeResetCreditError>(
   }
 }
 
-const isClaudeResetCreditError = Schema.is(ClaudeResetCreditError);
+export const isClaudeResetCreditError = Schema.is(ClaudeResetCreditError);
 
 /** Retry unanswered or unconfirmed claims with the same request ID. */
 export const isSettledClaudeResetCreditFailure = (error: unknown) =>
@@ -200,12 +200,12 @@ const readAccessToken = Effect.fn("claudeResetCredits.readAccessToken")(function
   return credentials.claudeAiOauth?.accessToken?.trim() || undefined;
 });
 
-const withClaudeHeaders = (token: string, version: string) =>
-  HttpClientRequest.setHeaders({
-    authorization: `Bearer ${token}`,
-    "anthropic-beta": "oauth-2025-04-20",
-    "user-agent": `claude-cli/${version} (external, cli)`,
-  });
+/** Claude offers resets only to a recent enough Claude Code, which it reads from the user agent. */
+export const claudeCliHeaders = (token: string, version: string) => ({
+  Authorization: `Bearer ${token}`,
+  "anthropic-beta": "oauth-2025-04-20",
+  "User-Agent": `claude-cli/${version} (external, cli)`,
+});
 
 export const readClaudeResetCredits = Effect.fn("readClaudeResetCredits")(
   function* (configDir: string, version: string) {
@@ -215,7 +215,7 @@ export const readClaudeResetCredits = Effect.fn("readClaudeResetCredits")(
     const response = yield* client.execute(
       HttpClientRequest.get(`${API_BASE}/api/oauth/usage`, {
         urlParams: { cedar_ember: "1", skip_spend: "1" },
-      }).pipe(withClaudeHeaders(token, version)),
+      }).pipe(HttpClientRequest.setHeaders(claudeCliHeaders(token, version))),
     );
     const body = yield* HttpClientResponse.schemaBodyJson(UsageResponse)(
       yield* HttpClientResponse.filterStatusOk(response),
@@ -256,6 +256,43 @@ const CLAIM_OUTCOMES = {
   ineligible: "noCredit",
 } as const satisfies Record<string, ProviderConsumeResetCreditOutcome>;
 
+const decodeClaimResponse = Schema.decodeEffect(Schema.fromJsonString(ClaimResponse));
+
+/** The request that claims a grant; requestId is its idempotency key. */
+export const claudeResetClaim = Effect.fn("claudeResetClaim")(function* (input: {
+  readonly organizationId: string;
+  readonly grantId: string;
+  readonly requestId: string;
+}) {
+  if (!GRANT_ID.test(input.grantId) || !REQUEST_ID.test(input.requestId)) {
+    return yield* new ClaudeResetCreditError({ reason: "malformedCredit" });
+  }
+  return {
+    url: `${API_BASE}/api/organizations/${encodeURIComponent(input.organizationId)}/reset_rate_limits`,
+    data: { program: PROGRAM, grant_id: input.grantId, request_id: input.requestId },
+  };
+});
+
+export const claudeResetClaimOutcome = Effect.fn("claudeResetClaimOutcome")(function* (
+  status: number,
+  body: string,
+) {
+  if (status === 429) return yield* new ClaudeResetCreditError({ reason: "rateLimited" });
+  if (status === 401 || status === 403) {
+    return yield* new ClaudeResetCreditError({ reason: "signedOut" });
+  }
+  if (status < 200 || status >= 300) {
+    return yield* new ClaudeResetCreditError({ reason: "requestFailed" });
+  }
+  const { result } = yield* decodeClaimResponse(body).pipe(
+    Effect.mapError((cause) => new ClaudeResetCreditError({ reason: "requestFailed", cause })),
+  );
+  if (result === "cooldown") return yield* new ClaudeResetCreditError({ reason: "coolingDown" });
+  // Unknown outcomes retain the request ID so retries address the same claim.
+  if (result === "unavailable") return yield* new ClaudeResetCreditError({ reason: "unconfirmed" });
+  return CLAIM_OUTCOMES[result];
+});
+
 /** requestId is the claim's idempotency key. */
 export const consumeClaudeResetCredit = Effect.fn("consumeClaudeResetCredit")(function* (input: {
   readonly configDir: string;
@@ -264,9 +301,6 @@ export const consumeClaudeResetCredit = Effect.fn("consumeClaudeResetCredit")(fu
   readonly grantId: string;
   readonly requestId: string;
 }) {
-  if (!GRANT_ID.test(input.grantId) || !REQUEST_ID.test(input.requestId)) {
-    return yield* new ClaudeResetCreditError({ reason: "malformedCredit" });
-  }
   const token = yield* readAccessToken(input.configDir).pipe(
     Effect.mapError((cause) => new ClaudeResetCreditError({ reason: "loginUnreadable", cause })),
   );
@@ -277,44 +311,21 @@ export const consumeClaudeResetCredit = Effect.fn("consumeClaudeResetCredit")(fu
   if (!token || !organization) {
     return yield* new ClaudeResetCreditError({ reason: "signedOut" });
   }
+  const claim = yield* claudeResetClaim({ ...input, organizationId: organization });
   const client = yield* HttpClient.HttpClient;
-  const response = yield* client
+  const { status, body } = yield* client
     .execute(
-      HttpClientRequest.post(
-        new URL(
-          `/api/organizations/${encodeURIComponent(organization)}/reset_rate_limits`,
-          API_BASE,
-        ),
-      ).pipe(
-        withClaudeHeaders(token, input.version),
-        HttpClientRequest.bodyJsonUnsafe({
-          program: PROGRAM,
-          grant_id: input.grantId,
-          request_id: input.requestId,
-        }),
+      HttpClientRequest.post(claim.url).pipe(
+        HttpClientRequest.setHeaders(claudeCliHeaders(token, input.version)),
+        HttpClientRequest.bodyJsonUnsafe(claim.data),
       ),
     )
     .pipe(
+      Effect.flatMap((response) =>
+        Effect.map(response.text, (body) => ({ status: response.status, body })),
+      ),
       Effect.timeout("25 seconds"),
       Effect.mapError((cause) => new ClaudeResetCreditError({ reason: "requestFailed", cause })),
     );
-  if (response.status === 429) {
-    return yield* new ClaudeResetCreditError({ reason: "rateLimited" });
-  }
-  if (response.status === 401 || response.status === 403) {
-    return yield* new ClaudeResetCreditError({ reason: "signedOut" });
-  }
-  const body = yield* HttpClientResponse.filterStatusOk(response).pipe(
-    Effect.flatMap(HttpClientResponse.schemaBodyJson(ClaimResponse)),
-    Effect.timeout("25 seconds"),
-    Effect.mapError((cause) => new ClaudeResetCreditError({ reason: "requestFailed", cause })),
-  );
-  if (body.result === "cooldown") {
-    return yield* new ClaudeResetCreditError({ reason: "coolingDown" });
-  }
-  // Unknown outcomes retain the request ID so retries address the same claim.
-  if (body.result === "unavailable") {
-    return yield* new ClaudeResetCreditError({ reason: "unconfirmed" });
-  }
-  return CLAIM_OUTCOMES[body.result];
+  return yield* claudeResetClaimOutcome(status, body);
 });

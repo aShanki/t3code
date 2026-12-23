@@ -2,11 +2,15 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 
+import * as ResetCreditCoordinator from "../provider/resetCreditCoordinator.ts";
 import { makeCliproxyApi } from "./cliproxyApi.ts";
+
+const makeApi = makeCliproxyApi({ installedClaudeVersion: Effect.succeed("2.1.400") });
 
 const config = {
   kind: "cliproxy",
@@ -14,6 +18,7 @@ const config = {
   managementKey: "management-secret",
   enabled: true,
 } as const;
+const layerApiEnv = ResetCreditCoordinator.layer.pipe(Layer.provideMerge(NodeCrypto.layer));
 const accounts = [
   {
     id: "first.json",
@@ -125,9 +130,9 @@ function fixture(
   );
   return {
     requests,
-    api: makeCliproxyApi.pipe(
+    api: makeApi.pipe(
       Effect.provideService(HttpClient.HttpClient, http),
-      Effect.provide(NodeCrypto.layer),
+      Effect.provide(layerApiEnv),
     ),
   };
 }
@@ -142,10 +147,10 @@ describe("CLIProxyAPI hub failures", () => {
         if (init?.redirect === "error") throw new TypeError("fetch failed");
         return Response.json({ files: [] });
       };
-      const api = yield* makeCliproxyApi.pipe(
+      const api = yield* makeApi.pipe(
         Effect.provide(FetchHttpClient.layer),
         Effect.provideService(FetchHttpClient.Fetch, fetch),
-        Effect.provide(NodeCrypto.layer),
+        Effect.provide(layerApiEnv),
       );
       yield* Effect.flip(api.readAccounts(config));
       expect(redirectModes).toEqual(["error"]);
@@ -293,7 +298,7 @@ describe("CLIProxyAPI built-in management API", () => {
         accounts: [{ ...accounts[0]!, provider: "claude" }],
         // The usage endpoint answers 429 to requests without a Claude Code user agent.
         upstream: (request) => ({
-          status: request.header?.["User-Agent"]?.startsWith("claude-code/") ? 200 : 429,
+          status: request.header?.["User-Agent"]?.startsWith("claude-cli/") ? 200 : 429,
           body: {
             five_hour: { utilization: 10, resets_at: null },
             seven_day: { utilization: 50, resets_at: "2099-01-01T00:00:00Z" },
@@ -374,6 +379,60 @@ describe("CLIProxyAPI built-in management API", () => {
           .filter((request) => request.path.endsWith("/reset-quota"))
           .map((request) => request.body?.auth_index),
       ).toEqual(["b", "b"]);
+    }),
+  );
+
+  it.effect("offers and redeems a Claude account's resets through the hub", () =>
+    Effect.gen(function* () {
+      let claims = 0;
+      const test = fixture({
+        accounts: [{ id: "claude.json", auth_index: "c", provider: "claude" }],
+        upstream: ({ url }) => {
+          if (url?.endsWith("/api/oauth/profile")) {
+            return { status: 200, body: { organization: { uuid: "org-1" } } };
+          }
+          if (url?.endsWith("/reset_rate_limits")) {
+            claims += 1;
+            return claims === 1
+              ? { status: 500, body: {} }
+              : { status: 200, body: { result: "reset" } };
+          }
+          return {
+            status: 200,
+            body: {
+              seven_day: { utilization: 99, resets_at: null },
+              cedar_ember: {
+                eligible: true,
+                next_grant_id: "full-reset",
+                grants: [{ id: "full-reset", resets_left: 1, usable_now: true, type: "full" }],
+              },
+            },
+          };
+        },
+      });
+      const api = yield* test.api;
+      const { accounts: result } = yield* api.readAccounts(config);
+      expect(result[0]?.usageLimits.resetCredits).toMatchObject({
+        availableCount: 1,
+        nextCreditId: "full-reset",
+      });
+      expect(
+        (yield* api.consume(config, "claude.json", "full-reset").pipe(Effect.result))._tag,
+      ).toBe("Failure");
+      expect(yield* api.consume(config, "claude.json", "full-reset")).toEqual({ outcome: "reset" });
+
+      const sent = test.requests.flatMap(({ body }) =>
+        body?.url?.endsWith("/reset_rate_limits") ? [body] : [],
+      );
+      expect(sent[0]).toMatchObject({
+        auth_index: "c",
+        method: "POST",
+        url: "https://api.anthropic.com/api/organizations/org-1/reset_rate_limits",
+        header: { "User-Agent": "claude-cli/2.1.400 (external, cli)" },
+      });
+      // The unanswered claim is retried under its own request ID, so it cannot spend twice.
+      expect(sent[1]?.data).toBe(sent[0]?.data);
+      expect(test.requests.filter(({ path }) => path.endsWith("/reset-quota"))).toHaveLength(1);
     }),
   );
 

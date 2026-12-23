@@ -35,6 +35,8 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ResetCreditCoordinator from "../provider/resetCreditCoordinator.ts";
 import * as UsageLimitSources from "./UsageLimitSources.ts";
 
 const encodeConfigEvent = Schema.encodeSync(ServerConfigStreamEvent);
@@ -61,7 +63,8 @@ const layerUsageTestEnv = (
     layerBackgroundPolicy,
     secretResolver,
     Layer.succeed(HttpClient.HttpClient, httpClient),
-    NodeCrypto.layer,
+    ResetCreditCoordinator.layer.pipe(Layer.provideMerge(NodeCrypto.layer)),
+    ProviderRegistry.layerEmpty,
   ).pipe(Layer.provideMerge(ServerSettings.layerTest(overrides)));
 
 it.effect("keeps malformed source URLs encodable for config subscribers", () =>

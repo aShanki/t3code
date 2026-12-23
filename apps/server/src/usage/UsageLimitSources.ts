@@ -28,6 +28,7 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
@@ -172,7 +173,15 @@ const HUB_AUTOMATIC_READ_INTERVAL_MS = 5 * 60_000;
 
 /** @public */
 export const make = Effect.gen(function* () {
-  const api = yield* makeCliproxyApi;
+  const providers = yield* ProviderRegistry.ProviderRegistry;
+  const api = yield* makeCliproxyApi({
+    installedClaudeVersion: Effect.map(
+      providers.getProviders,
+      (all) =>
+        all.find((provider) => provider.driver === "claudeAgent" && provider.version)?.version ??
+        undefined,
+    ),
+  });
   const http = yield* HttpClient.HttpClient;
   const settingsService = yield* Settings.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
