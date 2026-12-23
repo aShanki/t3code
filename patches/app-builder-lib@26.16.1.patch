@@ -1,3 +1,23 @@
+diff --git a/out/targets/appimage/appImageUtil.js b/out/targets/appimage/appImageUtil.js
+index 401e5f83b8c6a549b7cb54e13e473090a9426c83..49df077b609a26d38ce6f1004966e7773f03355d 100644
+--- a/out/targets/appimage/appImageUtil.js
++++ b/out/targets/appimage/appImageUtil.js
+@@ -19,6 +19,15 @@ async function buildStaticRuntimeAppImage(appimageToolVersion, opts) {
+         await writeAppLauncherAndRelatedFiles(opts);
+         const { runtimeLibraries: libraries, runtime, mksquashfs } = await (0, linux_1.getAppImageTools)(appimageToolVersion, arch);
+         await (0, builder_util_1.copyDir)(libraries, path.join(stageDir, "usr", "lib"));
++        // The bundled libnotify predates activation tokens, so on Wayland a clicked notification
++        // could not raise the app. Electron tries libnotify.so.4 first and libnotify.so.1 later:
++        // this name prefers the system's copy and keeps the bundled one as a fallback.
++        const bundledNotify = path.join(stageDir, "usr", "lib", "libnotify.so.4");
++        if (await fs.pathExists(bundledNotify)) {
++            const bundledNotifyFile = await fs.realpath(bundledNotify);
++            await fs.move(bundledNotifyFile, path.join(stageDir, "usr", "lib", "libnotify.so.1"));
++            await fs.remove(bundledNotify);
++        }
+         // Copy app directory to stage
+         // mksquashfs doesn't support merging, so we copy the entire app dir
+         await (0, builder_util_1.copyDir)(appDir, stageDir);
 diff --git a/out/targets/nsis/NsisTarget.js b/out/targets/nsis/NsisTarget.js
 index 8a3462b185b078a260483635e6d774e2ece6e269..8d493b8f676ee4acb025d875cb67bbd633c9458b 100644
 --- a/out/targets/nsis/NsisTarget.js
