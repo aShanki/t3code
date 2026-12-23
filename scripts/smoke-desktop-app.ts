@@ -141,7 +141,11 @@ try {
   }
   process.exitCode = 1;
 } finally {
-  await browser?.close().catch(() => {});
+  // Closing can hang for 30 seconds while the app holds its DevTools connection open.
+  await Promise.race([
+    browser?.close().catch(() => {}),
+    NodeTimersPromises.setTimeout(2_000, undefined, { ref: false }),
+  ]);
   if (child?.pid !== undefined && child.exitCode === null && child.signalCode === null) {
     // Let the app quit cleanly, but a hung app never does; kill it so the job does not wait.
     const exited = new Promise((resolve) => child?.once("exit", resolve));
