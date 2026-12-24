@@ -65,11 +65,6 @@ const localAlertInputsAtom = Atom.make((get): LocalAlertInputs => {
   };
 }).pipe(Atom.withLabel("mobile:local-agent-alerts:inputs"));
 
-const localAlertConnectionCountAtom = localAlertInputsAtom.pipe(
-  Atom.map(({ enabled, snapshots }) => (enabled ? snapshots.length : 0)),
-  Atom.withLabel("mobile:local-agent-alerts:connection-count"),
-);
-
 function childRequests(snapshot: OrchestrationV2ShellSnapshot) {
   const requests = new Map<ThreadId, SubagentRequestAwareness>();
   for (const thread of snapshot.threads) {
@@ -101,11 +96,12 @@ export function installLocalAgentAlerts(): () => void {
   const previous = new Map<EnvironmentId, ReadonlyMap<string, AgentAwarenessPhase>>();
   const held = new Map<string, AgentAwarenessPhase>();
   const completions = createLocalCompletionTracker();
+  let enabled = true;
+  let environmentCount = 0;
   let permissionRequested = false;
 
   const observe = (
     observations: ReadonlyMap<EnvironmentId, ReadonlyMap<string, LocalAgentRow>>,
-    enabled: boolean,
   ) => {
     const nowMs = Date.now();
     const phases = new Map(
@@ -166,8 +162,8 @@ export function installLocalAgentAlerts(): () => void {
     }
   };
 
-  const syncBackgroundConnection = (environmentCount: number) => {
-    if (environmentCount === 0) {
+  const syncBackgroundConnection = () => {
+    if (!enabled || environmentCount === 0) {
       setAndroidBackgroundConnection(false, "");
       return;
     }
@@ -190,6 +186,8 @@ export function installLocalAgentAlerts(): () => void {
   const stopInputs = appAtomRegistry.subscribe(
     localAlertInputsAtom,
     (inputs) => {
+      enabled = inputs.enabled;
+      environmentCount = inputs.snapshots.length;
       const mutedTaskKeys = mutedScheduledTaskKeys(inputs.mutedScheduledTasks);
       const observations = new Map<EnvironmentId, ReadonlyMap<string, LocalAgentRow>>();
       for (const { environmentId, snapshot } of inputs.snapshots) {
@@ -208,22 +206,15 @@ export function installLocalAgentAlerts(): () => void {
           previous.delete(environmentId);
         }
       }
-      observe(observations, inputs.enabled);
+      observe(observations);
+      syncBackgroundConnection();
     },
     { immediate: true },
   );
-  const stopConnectionCount = appAtomRegistry.subscribe(
-    localAlertConnectionCountAtom,
-    syncBackgroundConnection,
-    { immediate: true },
-  );
-  const appState = AppState.addEventListener("change", () =>
-    syncBackgroundConnection(appAtomRegistry.get(localAlertConnectionCountAtom)),
-  );
+  const appState = AppState.addEventListener("change", syncBackgroundConnection);
 
   return () => {
     stopInputs();
-    stopConnectionCount();
     appState.remove();
     for (const slot of held.keys()) cancelLocalAndroidAgentAlert(slot);
     for (const slot of completions.slots()) cancelLocalAndroidAgentAlert(slot);
