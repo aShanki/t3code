@@ -1,4 +1,9 @@
-import { EnvironmentId, ProjectId, ScheduledTaskId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Preferences } from "../persistence/mobile-preferences";

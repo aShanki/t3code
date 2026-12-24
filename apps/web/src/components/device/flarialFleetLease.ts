@@ -1,5 +1,5 @@
-import type { FlarialFleetDevice } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { FlarialFleetDevice } from "@t3tools/contracts/device";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 

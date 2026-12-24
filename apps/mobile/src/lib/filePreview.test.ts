@@ -10,7 +10,7 @@ import {
 } from "../features/threads/ThreadMarkdownVideo";
 import { AudioFilePreview } from "../features/files/AudioFilePreview";
 import { MediaVideoPlayer } from "../components/MediaVideoPlayer";
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { acquireAudioSession, activateAudioSession, releaseAudioSession } from "./audioSession";
 import { ThreadFeed } from "../features/threads/ThreadFeed";
 import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
@@ -190,7 +190,7 @@ vi.mock("../state/projects", () => ({
   },
 }));
 vi.mock("../state/server", async () => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   const noConfig = Atom.make(null);
   return { serverEnvironment: { configValueAtom: () => noConfig } };
 });

@@ -19,7 +19,7 @@ import {
   type NavigationAction,
   type NavigationState,
 } from "@react-navigation/native";
-import { pipe } from "effect/Function";
+import * as Function from "effect/Function";
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
@@ -142,6 +142,7 @@ import { pruneNewTaskFlowStates } from "./features/threads/new-task-flow-state";
 import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRouteScreen";
 import { installAppUpdateChecks } from "./features/updates/app-updates";
 import { installRajeshUpdateChecks } from "./features/updates/rajesh-updates";
+import { installStoreUpdateChecks } from "./features/app-store/storeUpdate";
 import { markLaunchSettled } from "./lib/launchSettled";
 import { perfProbe } from "./features/development/perf-probe-hooks";
 
@@ -159,7 +160,7 @@ const linkingConfig = {
 } as const;
 
 function getAppStateFromPath(path: string, options: Parameters<typeof getStateFromPath>[1]) {
-  return pipe(
+  return Function.pipe(
     getStateFromPath(path, options),
     (state) => restoreDraftLinkState(state, path),
     (state) => restoreSettingsLinkState(state, settingsLinkPage()),
@@ -299,6 +300,7 @@ const appServiceDisposers = [
   installAppShortcuts(linkToAppPath),
   installAppUpdateChecks(),
   installRajeshUpdateChecks(),
+  installStoreUpdateChecks(),
   installShowcaseCapture(rootPathnameFromState),
 ];
 disposeOnFoundationReplace(typeof module === "undefined" ? undefined : module.hot, () => {
@@ -381,10 +383,8 @@ function SplashScreenCoordinator({
     settleLaunchSplashHomeRows();
     void SplashScreen.hide();
     markLaunchSplashHidden();
-    if (Platform.OS === "android") {
-      // hide() lets Android draw. Give the first frame a chance to paint before starting speech.
-      requestAnimationFrame(() => requestAnimationFrame(markLaunchSettled));
-    }
+    // hide() lets Android draw. Give the first frame a chance to paint before other startup work.
+    requestAnimationFrame(() => requestAnimationFrame(markLaunchSettled));
   }, [isReady, shellCachesRead, homeRowsPending, waitEnded, welcomeHeld, welcomePending]);
 
   return null;

@@ -4,7 +4,7 @@ import {
   FlarialFleetError,
   type FlarialFleetDevice,
   type FlarialFleetInputEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/device";
 
 import { withDeviceHubQuery, type DeviceHubAccess } from "./hubAccess.ts";
 

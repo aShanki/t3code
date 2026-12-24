@@ -1,6 +1,12 @@
+import { useAtomValue } from "@effect/atom-react";
+import { decodeUndeclaredUtf8Html } from "@t3tools/client-runtime/file-preview";
+import * as Effect from "effect/Effect";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { File } from "expo-file-system";
 import { T, useGT } from "gt-react-native";
 import { useRef, useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { WebView } from "react-native-webview";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -17,19 +23,53 @@ import { isPdfPreviewUri } from "../../lib/pdfPreview";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 
-interface PreviewProps {
-  /** Renders this markup instead of loading `uri`, for files on the device. */
-  readonly html?: string | undefined;
+interface LoadHandlers {
   readonly onLoad?: (() => void) | undefined;
   readonly onLoadError?: (() => void) | undefined;
 }
 
-export function WorkspaceFileWebPreview(props: PreviewProps & { readonly uri: string | null }) {
+/** Null when the web view can load the file by its URL. */
+const localHtmlAtom = Atom.family((uri: string) =>
+  Atom.make(
+    Effect.promise(() => new File(uri).bytes().then(decodeUndeclaredUtf8Html, () => null)),
+  ).pipe(Atom.withLabel("local-html-preview")),
+);
+
+export function WorkspaceFileWebPreview(
+  props: LoadHandlers & {
+    readonly uri: string | null;
+    /** Renders supplied markup in an opaque origin. */
+    readonly html?: string | undefined;
+  },
+) {
+  const { uri, html, ...handlers } = props;
   const gt = useGT();
-  if (props.uri === null) {
+  if (uri === null) {
     return <FilePreviewLoading message={gt`Preparing preview...`} background="card" />;
   }
-  return <DocumentWebPreview key={props.uri} {...props} uri={props.uri} />;
+  if (html !== undefined) {
+    return <DocumentWebPreview key={uri} {...handlers} uri={uri} source={{ html }} />;
+  }
+  // WKWebView reads a local page that declares no encoding as Windows-1252; Android assumes UTF-8.
+  if (Platform.OS === "ios" && uri.startsWith("file:")) {
+    return <LocalHtmlPreview key={uri} {...handlers} uri={uri} />;
+  }
+  return <DocumentWebPreview key={uri} {...handlers} uri={uri} source={{ uri }} />;
+}
+
+function LocalHtmlPreview(props: LoadHandlers & { readonly uri: string }) {
+  const gt = useGT();
+  const html = useAtomValue(localHtmlAtom(props.uri));
+  if (AsyncResult.isInitial(html)) {
+    return <FilePreviewLoading message={gt`Preparing preview...`} background="card" />;
+  }
+  const decoded = AsyncResult.getOrElse(html, () => null);
+  return (
+    <DocumentWebPreview
+      {...props}
+      source={decoded === null ? { uri: props.uri } : { html: decoded, baseUrl: props.uri }}
+    />
+  );
 }
 
 function isOtherSiteWebLink(url: string, documentUri: string): boolean {
@@ -41,7 +81,12 @@ function isOtherSiteWebLink(url: string, documentUri: string): boolean {
   }
 }
 
-function DocumentWebPreview(props: PreviewProps & { readonly uri: string }) {
+function DocumentWebPreview(
+  props: LoadHandlers & {
+    readonly uri: string;
+    readonly source: { readonly uri: string } | { readonly html: string; readonly baseUrl?: string };
+  },
+) {
   const headerInset = useContentTopInset();
   const gt = useGT();
   const [loadProgress, setLoadProgress] = useState(0);
@@ -63,7 +108,8 @@ function DocumentWebPreview(props: PreviewProps & { readonly uri: string }) {
     return true;
   });
 
-  if (isPdfPreviewUri(props.uri)) {
+  const inline = "html" in props.source && props.source.baseUrl === undefined;
+  if (!inline && isPdfPreviewUri(props.uri)) {
     return (
       <View className="flex-1" style={{ paddingTop: headerInset }}>
         <PdfPreview uri={props.uri} />
@@ -87,8 +133,10 @@ function DocumentWebPreview(props: PreviewProps & { readonly uri: string }) {
       ) : null}
       <View className="flex-1" style={linkedPdf ? { display: "none" } : undefined}>
         <WebView
-          // Inline markup gets an opaque origin with no access to the device's files.
-          source={props.html === undefined ? { uri: props.uri } : { html: props.html }}
+          source={props.source}
+          allowFileAccess={inline ? false : undefined}
+          allowFileAccessFromFileURLs={inline ? false : undefined}
+          allowUniversalAccessFromFileURLs={inline ? false : undefined}
           // react-native-webview defaults to "never", which starts the page under the header.
           contentInsetAdjustmentBehavior="automatic"
           decelerationRate={webViewDecelerationRate}
@@ -98,6 +146,7 @@ function DocumentWebPreview(props: PreviewProps & { readonly uri: string }) {
           allowsInlineMediaPlayback
           setSupportMultipleWindows={false}
           onShouldStartLoadWithRequest={(request) => {
+            if (inline && /^(file|content):/i.test(request.url)) return false;
             if (request.isTopFrame !== false && isPdfPreviewUri(request.url)) {
               setLinkedPdf(request.url);
               return false;

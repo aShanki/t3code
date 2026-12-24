@@ -1,4 +1,5 @@
 import * as NodeOS from "node:os";
+import { ThreadId, type AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import {
   DEFAULT_FLARIAL_FLEET_URL,
   DeviceId,
@@ -7,15 +8,13 @@ import {
   FlarialFleetError,
   FlarialFleetLeaseState,
   FlarialFleetPlatform,
-  ThreadId,
-  type AuthSessionId,
   type FlarialFleetConnectionInput,
   type FlarialFleetControlInput,
   type FlarialFleetDevice,
   type FlarialFleetDeviceHostConfig,
   type FlarialFleetInputBatch,
-  type SettingsSecretValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/device";
+import type { SettingsSecretValue } from "@t3tools/contracts/settingsSecretValue";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -24,7 +23,9 @@ import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import { SECRET_REDACTED } from "../settingsSecrets.ts";

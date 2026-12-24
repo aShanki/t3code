@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ScheduledTask } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { View } from "react-native";
 
 import type { MutedScheduledTask } from "../../persistence/mobile-preferences";

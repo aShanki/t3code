@@ -1,11 +1,10 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   DeviceServiceState,
   DeviceSummary,
-  EnvironmentId,
   FlarialFleetDevice,
   FlarialFleetSourceState,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/device";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";

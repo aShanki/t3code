@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
@@ -111,12 +111,12 @@ export function AttachmentDocumentBody(props: {
     );
   }
   if (document.kind === "html" && /^(file|content):/.test(document.uri)) {
-    if (!document.content) return <FilePreviewLoading message="Loading file..." />;
+    if (!document.content) return <FilePreviewLoading message={gt`Loading file...`} />;
     return (
       <View className="flex-1 bg-sheet">
         {document.content.truncated ? (
-          <FilePreviewNotice title="Partial file">
-            Preview limited to the first 1 MB. Save or share the file to read it in full.
+          <FilePreviewNotice title={gt`Partial file`}>
+            {gt`Preview limited to the first 1 MB. Save or share the file to read it in full.`}
           </FilePreviewNotice>
         ) : null}
         <WorkspaceFileWebPreview uri={document.uri} html={document.content.text} />

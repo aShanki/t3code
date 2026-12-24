@@ -1,9 +1,9 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   DeviceServiceState,
   FlarialFleetDevice,
   FlarialFleetSourceState,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/device";
 
 import { fleetLeaseKey, fleetLeaseName, sortFleetLeases } from "./flarialFleetLease";
 

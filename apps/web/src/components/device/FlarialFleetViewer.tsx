@@ -7,7 +7,8 @@ import {
   type FlarialFleetInputActivity,
   type FlarialFleetStreamState,
 } from "@t3tools/client-runtime/device/flarial-fleet";
-import type { EnvironmentId, FlarialFleetDevice } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { FlarialFleetDevice } from "@t3tools/contracts/device";
 import { ChevronLeft, Eye, Home, Lock, Monitor, MousePointer2, Square } from "lucide-react";
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useRef, useState } from "react";

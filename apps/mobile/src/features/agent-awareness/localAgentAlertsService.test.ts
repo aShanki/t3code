@@ -1,8 +1,10 @@
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
 import type { EnvironmentCatalogState } from "@t3tools/client-runtime/state/connections";
-import { EnvironmentId, type OrchestrationV2ShellSnapshot } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import type { AppStateStatus } from "react-native";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -35,23 +37,24 @@ vi.mock("./androidNotifications", () => ({
   withdrawLocalAndroidAgentAlert: vi.fn(),
 }));
 vi.mock("../../state/atom-registry", async () => {
-  const { AtomRegistry } = await import("effect/reactivity");
+  const AtomRegistry = await import("effect/reactivity/AtomRegistry");
   return { appAtomRegistry: AtomRegistry.make() };
 });
 vi.mock("../../connection/catalog", async () => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   return {
     environmentCatalog: { catalogValueAtom: Atom.make({ isReady: true, entries: new Map() }) },
   };
 });
 vi.mock("../../state/preferences", async () => {
-  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const AsyncResult = await import("effect/reactivity/AsyncResult");
+  const Atom = await import("effect/reactivity/Atom");
   return {
     mobilePreferencesAtom: Atom.make(AsyncResult.success({ localAgentAlertsEnabled: true })),
   };
 });
 vi.mock("../../state/threads", async () => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   return {
     threadEnvironment: { snapshotAtom: Atom.family((_id: EnvironmentId) => Atom.make(null)) },
   };

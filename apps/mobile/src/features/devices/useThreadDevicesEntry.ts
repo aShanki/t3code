@@ -1,5 +1,6 @@
 import { useNavigation } from "@react-navigation/native";
-import type { EnvironmentId, ServerSettings, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { Keyboard } from "react-native";
 
 import { useThreadDevicePreviewCount } from "../../state/device";

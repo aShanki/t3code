@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { FlarialFleetDeviceHostConfig, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { FlarialFleetDeviceHostConfig } from "@t3tools/contracts/device";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";

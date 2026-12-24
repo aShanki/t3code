@@ -1,11 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type {
-  DeviceHostSummary,
-  EnvironmentId,
-  FlarialFleetDevice,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DeviceHostSummary, FlarialFleetDevice } from "@t3tools/contracts/device";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, CircleAlert, Monitor, Smartphone } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";

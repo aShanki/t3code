@@ -6,7 +6,8 @@ import {
   type FlarialFleetStreamState,
 } from "@t3tools/client-runtime/device/flarial-fleet";
 import type { DeviceHubAccess } from "@t3tools/client-runtime/device/hub-access";
-import type { EnvironmentId, FlarialFleetDevice, FlarialFleetInputEvent } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { FlarialFleetDevice, FlarialFleetInputEvent } from "@t3tools/contracts/device";
 import * as Haptics from "expo-haptics";
 import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";

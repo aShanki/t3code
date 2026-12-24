@@ -1,4 +1,4 @@
-import type { FlarialFleetDevice } from "@t3tools/contracts";
+import type { FlarialFleetDevice } from "@t3tools/contracts/device";
 import { msg } from "gt-react-native";
 import { useSyncExternalStore } from "react";
 

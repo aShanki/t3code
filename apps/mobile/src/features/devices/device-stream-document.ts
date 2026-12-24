@@ -1,7 +1,7 @@
 import type { DeviceHubAccess } from "@t3tools/client-runtime/device/hub-access";
 import { isMarked } from "@t3tools/client-runtime/errors";
 import type { FlarialFleetStreamState } from "@t3tools/client-runtime/device/flarial-fleet-stream";
-import type { DevicePlatform } from "@t3tools/contracts";
+import type { DevicePlatform } from "@t3tools/contracts/device";
 import type { PlatformOSType } from "react-native";
 
 export interface DeviceStreamConfiguration {
