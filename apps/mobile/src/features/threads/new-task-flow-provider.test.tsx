@@ -1,5 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentProject, EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentRegistry } from "@t3tools/client-runtime/connection";
 import { createEnvironmentSubscriptionAtomFamily } from "@t3tools/client-runtime/state/runtime";
 import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
@@ -17,6 +17,9 @@ import { act, useEffect, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import type { ComposerDraft } from "../../state/use-composer-drafts";
+import { makeThreadShellFixture } from "../../test-fixtures";
+
+const threadShellsAtom = Atom.make<ReadonlyArray<EnvironmentThreadShell>>([]).pipe(Atom.keepAlive);
 
 const mocks = vi.hoisted(() => ({
   restoreModelOptions: vi.fn((value: unknown) => value),
@@ -49,7 +52,7 @@ vi.mock("../../state/atom-registry", () => ({
 }));
 vi.mock("../../state/entities", () => ({
   useProjects: mocks.projects,
-  useThreadShells: () => [],
+  useThreadShells: () => useAtomValue(threadShellsAtom),
   useEnvironmentServerConfig: () => mocks.serverConfig() ?? null,
   useServerConfigs: () => new Map(),
 }));
@@ -232,10 +235,12 @@ function setup() {
   mocks.writeSettings.mockImplementation(write);
   mocks.writeText.mockImplementation((key, text) => write(key, { text }));
   let current: ReturnType<typeof useNewTaskFlow>;
+  let consumerCommits = 0;
   function Probe(props: { readonly pickOnMount?: EnvironmentProject }) {
     const value = useNewTaskFlow();
     useLayoutEffect(() => {
       current = value;
+      consumerCommits++;
     });
     // Mirrors the draft screen applying its route project on mount, before the provider's effects run.
     useEffect(() => {
@@ -268,6 +273,12 @@ function setup() {
     get current() {
       return current;
     },
+    get consumerCommits() {
+      return consumerCommits;
+    },
+    async setThreadShells(shells: ReadonlyArray<EnvironmentThreadShell>) {
+      await act(async () => registry.set(threadShellsAtom, shells));
+    },
     async render(active: boolean, pickOnMount?: EnvironmentProject, routeDraftId?: string) {
       await act(async () =>
         root.render(
@@ -296,6 +307,22 @@ function setup() {
     },
   };
 }
+
+it("does not re-render the flow consumer when a thread shell streams an update", async () => {
+  using screen = setup();
+  const project = screen.projects[2]!;
+  const thread = makeThreadShellFixture({
+    environmentId: project.environmentId,
+    projectId: project.id,
+  });
+  await screen.setThreadShells([thread]);
+  await screen.render(false);
+  const commits = screen.consumerCommits;
+
+  await screen.setThreadShells([{ ...thread, itemCount: 1, updatedAt: "2026-10-26T00:01:00Z" }]);
+
+  expect(screen.consumerCommits).toBe(commits);
+});
 
 it("keeps the draft on a project the screen picks as it mounts", async () => {
   using screen = setup();
