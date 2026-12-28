@@ -1,3 +1,4 @@
+import { setBackgroundUse } from "@t3tools/client-runtime/connection";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
@@ -96,6 +97,8 @@ export function installLocalAgentAlerts(): () => void {
   const previous = new Map<EnvironmentId, ReadonlyMap<string, AgentAwarenessPhase>>();
   const held = new Map<string, AgentAwarenessPhase>();
   const completions = createLocalCompletionTracker();
+  const backgroundWork = Symbol("local-agent-alerts");
+  let backgroundEnvironmentIds: ReadonlySet<EnvironmentId> | undefined;
   let enabled = true;
   let environmentCount = 0;
   let permissionRequested = false;
@@ -186,8 +189,23 @@ export function installLocalAgentAlerts(): () => void {
   const stopInputs = appAtomRegistry.subscribe(
     localAlertInputsAtom,
     (inputs) => {
+      const enabledChanged = enabled !== inputs.enabled;
       enabled = inputs.enabled;
       environmentCount = inputs.snapshots.length;
+      const registeredIds = backgroundEnvironmentIds;
+      if (
+        enabledChanged ||
+        registeredIds === undefined ||
+        registeredIds.size !== (enabled ? environmentCount : 0) ||
+        (enabled &&
+          inputs.snapshots.some(({ environmentId }) => !registeredIds.has(environmentId)))
+      ) {
+        const environmentIds = enabled
+          ? inputs.snapshots.map(({ environmentId }) => environmentId)
+          : [];
+        backgroundEnvironmentIds = new Set(environmentIds);
+        setBackgroundUse(backgroundWork, environmentIds);
+      }
       const mutedTaskKeys = mutedScheduledTaskKeys(inputs.mutedScheduledTasks);
       const observations = new Map<EnvironmentId, ReadonlyMap<string, LocalAgentRow>>();
       for (const { environmentId, snapshot } of inputs.snapshots) {
@@ -216,6 +234,7 @@ export function installLocalAgentAlerts(): () => void {
   return () => {
     stopInputs();
     appState.remove();
+    setBackgroundUse(backgroundWork, []);
     for (const slot of held.keys()) cancelLocalAndroidAgentAlert(slot);
     for (const slot of completions.slots()) cancelLocalAndroidAgentAlert(slot);
     setAndroidBackgroundConnection(false, "");
