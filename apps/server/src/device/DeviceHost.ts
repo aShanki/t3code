@@ -20,9 +20,14 @@ export class DeviceHostError extends Schema.TaggedError<DeviceHostError>()("Devi
   step: Schema.String,
   reason: Schema.optional(Schema.String),
   cause: Schema.Defect(),
+  platformReason: Schema.optional(Schema.String),
 }) {
   override get message(): string {
-    return this.reason ?? `Device host ${this.hostId} failed while ${this.step}.`;
+    return (
+      this.reason ??
+      this.platformReason ??
+      `Device host ${this.hostId} failed while ${this.step}.`
+    );
   }
 }
 
