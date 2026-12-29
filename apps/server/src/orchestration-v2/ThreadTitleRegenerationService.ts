@@ -13,6 +13,7 @@ import type {
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
 } from "@t3tools/contracts/orchestrationV2";
+import { voiceMessageDuration } from "@t3tools/shared/speech";
 import type { ServerSettingsError } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -30,6 +31,7 @@ import type { OrchestratorV2Error } from "./Orchestrator.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { forkInheritedRunOrdinals, ProjectionStoreThreadNotFoundError } from "./ProjectionStore.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import { VoiceTranscriber, withVoiceTranscripts } from "./VoiceTranscriber.ts";
 
 import { formatThreadTitleContext } from "@t3tools/provider-core/server/threadTitleContext";
 import { timeoutResponse } from "@t3tools/provider-core/server/textGenerationOperations";
@@ -61,6 +63,8 @@ type Outcome =
 const MAX_FAILURE_MESSAGE_LENGTH = 300;
 // Bounds all initial-title attempts; runners otherwise wait minutes each, keeping the shimmer on.
 const INITIAL_TITLE_TIMEOUT = "45 seconds";
+// Each recording can take seconds to transcribe. These are the opening one and the latest.
+const MAX_TRANSCRIBED_MESSAGES = 4;
 const isTextGenerationError = Schema.is(TextGenerationError);
 const isProjectionStoreThreadNotFoundError = Schema.is(ProjectionStoreThreadNotFoundError);
 // An auth, permission or quota refusal fails the same way on every attempt.
@@ -84,6 +88,21 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const fileSystem = yield* FileSystem.FileSystem;
+
+  const transcribe = yield* VoiceTranscriber;
+
+  const transcribeConversation = (messages: ReadonlyArray<OrchestrationV2ConversationMessage>) => {
+    const recorded = messages.filter((message) =>
+      message.attachments.some((attachment) => voiceMessageDuration(attachment) !== null),
+    );
+    const chosen = new Set([
+      ...recorded.slice(0, 1),
+      ...recorded.slice(1).slice(1 - MAX_TRANSCRIBED_MESSAGES),
+    ]);
+    return Effect.forEach(messages, (message) =>
+      chosen.has(message) ? withVoiceTranscripts(transcribe, message) : Effect.succeed(message),
+    );
+  };
 
   const complete = (input: {
     readonly threadId: ThreadId;
@@ -147,7 +166,9 @@ const make = Effect.gen(function* () {
       title ??= source.thread.title;
       current = source.thread;
     }
-    const context = formatThreadTitleContext(history.reverse().flat());
+    const context = formatThreadTitleContext(
+      yield* transcribeConversation(history.reverse().flat()),
+    );
     return title === undefined || context.message.length === 0
       ? undefined
       : { title, history: context.message };
@@ -179,9 +200,10 @@ const make = Effect.gen(function* () {
       };
       if (input.kind.type === "initial") {
         const messageId = input.kind.messageId;
-        const message = projection.messages.find(
+        const found = projection.messages.find(
           (candidate) => candidate.id === messageId && !candidate.streaming,
         );
+        const message = found && (yield* withVoiceTranscripts(transcribe, found));
         context =
           message === undefined
             ? { message: "", attachments: [] }
@@ -191,7 +213,9 @@ const make = Effect.gen(function* () {
               };
       } else {
         context = formatThreadTitleContext(
-          projection.messages.filter((message) => !message.streaming),
+          yield* transcribeConversation(
+            projection.messages.filter((message) => !message.streaming),
+          ),
         );
       }
       // A deleted source should not cost the fork its title.
