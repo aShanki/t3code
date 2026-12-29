@@ -9,7 +9,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
-import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import { ChatAttachmentId, type ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { TextGenerationError } from "@t3tools/contracts/git";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
@@ -26,6 +26,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+import { VoiceTranscriber } from "./VoiceTranscriber.ts";
 import * as ThreadTitleRegeneration from "./ThreadTitleRegenerationService.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import {
@@ -492,6 +493,66 @@ describe("ThreadTitleRegenerationService", () => {
           assert.equal(fork.thread.title, "Generated title");
         }).pipe(Effect.provide(harness.layer));
       }),
+  );
+
+  it.effect("titles a voice message from its transcript", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness();
+      const recording: ChatAttachment = {
+        type: "file",
+        id: ChatAttachmentId.make("recording"),
+        name: "recording-1734300000000-9000ms.m4a",
+        mimeType: "audio/mp4",
+        sizeBytes: 150_000,
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+        const threadId = yield* createThread({
+          command: "command:title:voice:create",
+          thread: "thread:title:voice",
+        });
+        yield* dispatchUserMessage({
+          command: "command:title:voice:message",
+          threadId,
+          text: "",
+          attachments: [recording],
+        });
+        const messageId = MessageId.make("command:title:voice:message:message");
+
+        const initial = yield* armRegeneration({ command: "command:title:voice:1", threadId });
+        yield* service.execute({
+          threadId,
+          requestId: initial,
+          kind: { type: "initial", messageId },
+        });
+        const regenerate = yield* armRegeneration({ command: "command:title:voice:2", threadId });
+        yield* service.execute({
+          threadId,
+          requestId: regenerate,
+          kind: { type: "regenerate" },
+        });
+
+        assert.deepEqual(
+          harness.generateThreadTitle.mock.calls.map(([call]) => [
+            call?.message,
+            call?.attachments,
+          ]),
+          [
+            ["Fix the flaky login test", []],
+            ["USER:\nFix the flaky login test", []],
+          ],
+        );
+      }).pipe(
+        // The service captures the transcriber when its layer is built.
+        Effect.provide(
+          harness.layer.pipe(
+            Layer.provide(
+              Layer.succeed(VoiceTranscriber, () => Effect.succeed("Fix the flaky login test")),
+            ),
+          ),
+        ),
+      );
+    }),
   );
 
   it.effect("clears the marker and keeps the title when generation fails", () =>
