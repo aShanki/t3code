@@ -74,11 +74,7 @@ const LONG_RESUME_PROBE_TIMEOUT = "1500 millis";
 // A probe still unanswered this long checks the host with a fresh request. If
 // the host answers while the socket stays silent, the socket is dead.
 const SILENT_SOCKET_CHECK_AFTER = "500 millis";
-// A socket that died while the app was suspended gives no close event, and
-// waiting for its probe to time out costs seconds. A resume whose probe
-// is still unanswered this long connects a replacement beside the socket, and
-// whichever answers first wins. A healthy LAN or tailnet socket answers sooner.
-const RESUME_REPLACEMENT_AFTER = "150 millis";
+const QUICK_RESUME_REPLACEMENT_AFTER = "150 millis";
 // Pooled HTTP connections usually died with the socket, and a request on one
 // stalls until it times out. Before a replacement connects, host checks start
 // this far apart, each taking one such connection. The first answer drops the
@@ -1393,6 +1389,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       Effect.forkScoped,
     );
     const routeKind = yield* leaseRouteKind(lease);
+    // A socket that died while the app was suspended gives no close event, so a
+    // resume whose probe is unanswered this long connects a replacement beside it.
+    // A healthy tailnet or relay socket can take several hundred milliseconds.
+    const resumeReplacementAfter = answersQuickly(routeKind)
+      ? QUICK_RESUME_REPLACEMENT_AFTER
+      : SILENT_SOCKET_CHECK_AFTER;
     // Skip idle ticks. Keep the same sampling times so a request must still
     // span two checks without an inbound frame before we probe.
     const requestUnanswered = Effect.gen(function* () {
@@ -1461,7 +1463,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       const armReplacement = Effect.fnUntraced(function* (signal: ConnectedLeaseSignal) {
         if (replacement !== undefined || replacementDue !== undefined) return;
         if (!isResume(signal)) return;
-        replacementDue = yield* Effect.forkChild(Effect.sleep(RESUME_REPLACEMENT_AFTER));
+        replacementDue = yield* Effect.forkChild(Effect.sleep(resumeReplacementAfter));
       });
       yield* armReplacement(next);
       const stopSilentSocketCheck = Effect.suspend(() =>
