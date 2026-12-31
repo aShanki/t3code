@@ -12,12 +12,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { makeRawThreadShell } from "../../test-fixtures";
 import {
   COMPLETION_CONFIRM_MS,
-  createLocalAgentRowProjector,
   createLocalCompletionTracker,
   DEFAULT_LOCAL_ALERT_PREFERENCES,
   localAgentRows,
   localAlertPayload,
   localAlertRows,
+  mutedScheduledTaskKeys,
   type LocalAgentRow,
 } from "./localAgentAlerts";
 
@@ -33,125 +33,10 @@ const thread = (id: string, input: Partial<OrchestrationV2ThreadShell>) =>
     ...input,
   });
 
-const rowsBySlot = (rows: ReadonlyArray<LocalAgentRow>) =>
-  new Map(rows.map((row) => [row.slot, row] as const));
+const phases = (rows: ReadonlyArray<LocalAgentRow>) =>
+  new Map(rows.map((row) => [row.key, row.phase] as const));
 
 describe("local agent alerts", () => {
-  it("reuses row maps and unchanged rows across shell updates", () => {
-    const project = createLocalAgentRowProjector();
-    const otherEnvironmentId = EnvironmentId.make("other");
-    const a = thread("a", { status: "running" });
-    const b = thread("b", { status: "completed" });
-    const snapshot = { projects, threads: [a, b] };
-    const otherSnapshot = { projects, threads: [b] };
-    const observe = (next: typeof snapshot) =>
-      project(
-        [
-          { environmentId, snapshot: next },
-          { environmentId: otherEnvironmentId, snapshot: otherSnapshot },
-        ],
-        [],
-      );
-
-    const first = observe(snapshot);
-    const initialRows = first.get(environmentId);
-    expect(observe({ ...snapshot }).get(environmentId)).toBe(initialRows);
-    expect(observe({ ...snapshot, threads: [...snapshot.threads] }).get(environmentId)).toBe(
-      initialRows,
-    );
-    expect(observe({ ...snapshot, threads: [{ ...a, itemCount: 1 }, b] }).get(environmentId)).toBe(
-      initialRows,
-    );
-
-    const next = observe({ ...snapshot, threads: [{ ...a, status: "completed" }, b] });
-    const nextRows = next.get(environmentId);
-    expect(nextRows).not.toBe(initialRows);
-    expect(nextRows?.get("task:env/a")).not.toBe(initialRows?.get("task:env/a"));
-    expect(nextRows?.get("task:env/b")).toBe(initialRows?.get("task:env/b"));
-    expect(next.get(otherEnvironmentId)).toBe(first.get(otherEnvironmentId));
-
-    expect(project([{ environmentId, snapshot: null }], []).has(environmentId)).toBe(false);
-    expect(observe(snapshot).get(otherEnvironmentId)).not.toBe(first.get(otherEnvironmentId));
-  });
-
-  it("matches full projection through shell and mute changes", () => {
-    const project = createLocalAgentRowProjector();
-    const parent = thread("parent", { status: "running" });
-    const task = thread("task", { status: "completed" });
-    const child = thread("child", {
-      lineage: {
-        rootThreadId: parent.id,
-        parentThreadId: parent.id,
-        relationshipToParent: "subagent",
-      },
-      activityRunStatus: "running",
-      status: "running",
-    });
-    const otherProject = { id: ProjectId.make("other-project"), title: "Other project" };
-    const renamedProjects = [{ ...projects[0]!, title: "Renamed" }, otherProject];
-    const movedTask = { ...task, projectId: otherProject.id };
-    const approval: OrchestrationV2ThreadShell = {
-      ...child,
-      pendingRuntimeRequest: {
-        id: RuntimeRequestId.make("approval"),
-        kind: "command",
-        createdAt: DateTime.makeUnsafe(now),
-      },
-      updatedAt: DateTime.makeUnsafe(now),
-    };
-    const question: OrchestrationV2ThreadShell = {
-      ...approval,
-      pendingRuntimeRequest: {
-        id: RuntimeRequestId.make("question"),
-        kind: "user_input",
-        userOnly: true,
-        createdAt: DateTime.makeUnsafe(now + 1),
-      },
-      updatedAt: DateTime.makeUnsafe(now + 1),
-    };
-    const mutes = [
-      {
-        environmentId,
-        taskId: ScheduledTaskId.make("mute-task"),
-        projectId: otherProject.id,
-        title: task.title,
-        threadId: null,
-      },
-    ];
-    const initial = { projects: [...projects, otherProject], threads: [parent, task, child] };
-    const snapshots = [
-      initial,
-      { ...initial, threads: [parent, { ...task, title: "Updated task" }, child] },
-      { ...initial, threads: [parent, { ...task, archivedAt: DateTime.makeUnsafe(now) }, child] },
-      { ...initial, threads: [parent, child] },
-      { ...initial, threads: [parent, child, task] },
-      { projects: renamedProjects, threads: [parent, child, movedTask] },
-      { projects: renamedProjects, threads: [parent, approval, movedTask] },
-      { projects: renamedProjects, threads: [parent, question, movedTask] },
-      { projects: renamedProjects, threads: [parent, child, movedTask] },
-    ];
-    const observe = (snapshot: typeof initial, mutedScheduledTasks: typeof mutes = []) => {
-      const rows = project([{ environmentId, snapshot }], mutedScheduledTasks).get(environmentId)!;
-      expect([...rows.values()]).toEqual(
-        localAgentRows({ environmentId, ...snapshot, mutedScheduledTasks }),
-      );
-      return rows;
-    };
-
-    const history = snapshots.map((snapshot) => observe(snapshot));
-    expect(history.slice(-3).map((rows) => rows.get("task:env/parent")?.phase)).toEqual([
-      "waiting_for_approval",
-      "waiting_for_input",
-      "running",
-    ]);
-    const finalSnapshot = snapshots.at(-1)!;
-    const muted = observe(finalSnapshot, mutes);
-    expect(muted.get("task:env/task")?.completionMuted).toBe(true);
-    expect(muted.get("task:env/parent")).toBe(history.at(-1)?.get("task:env/parent"));
-    expect(observe(finalSnapshot, [...mutes])).toBe(muted);
-    expect(observe(finalSnapshot).get("task:env/task")?.completionMuted).toBe(false);
-  });
-
   it("alerts like the relay: attention on entry, completion once confirmed and fresh", () => {
     const running = localAgentRows({
       environmentId,
@@ -172,7 +57,7 @@ describe("local agent alerts", () => {
       ],
     });
     const decision = localAlertRows({
-      previous: rowsBySlot(running),
+      previous: phases(running),
       next,
       preferences: DEFAULT_LOCAL_ALERT_PREFERENCES,
       nowMs: now,
@@ -215,7 +100,7 @@ describe("local agent alerts", () => {
     };
     expect(alerted({ ...base, previous: null })).toEqual([]);
     expect(alerted({ ...base, previous: new Map() })).toEqual([]);
-    const wasRunning = rowsBySlot([{ ...done[0]!, phase: "running" }]);
+    const wasRunning = new Map([[done[0]!.key, "running" as const]]);
     expect(alerted({ ...base, previous: wasRunning })).toHaveLength(1);
     expect(alerted({ ...base, previous: wasRunning, nowMs: now + 10 * 60 * 1_000 })).toEqual([]);
     expect(
@@ -241,7 +126,7 @@ describe("local agent alerts", () => {
     const input = {
       environmentId,
       projects: [...projects, otherProject],
-      mutedScheduledTasks: [
+      mutedTaskKeys: mutedScheduledTaskKeys([
         {
           environmentId,
           taskId: ScheduledTaskId.make("bound-task"),
@@ -263,7 +148,7 @@ describe("local agent alerts", () => {
           title: "Task muted elsewhere",
           threadId: ThreadId.make("other-environment"),
         },
-      ],
+      ]),
     };
     const running = localAgentRows({
       ...input,
@@ -283,7 +168,7 @@ describe("local agent alerts", () => {
       })),
     });
     const decision = localAlertRows({
-      previous: rowsBySlot(running),
+      previous: phases(running),
       next,
       preferences: DEFAULT_LOCAL_ALERT_PREFERENCES,
       nowMs: now,
@@ -305,7 +190,10 @@ describe("local agent alerts", () => {
     const unrelated = thread("unrelated", { status: "completed" });
     const observe = (threads: readonly OrchestrationV2ThreadShell[], nowMs: number) => {
       const rows = localAgentRows({ environmentId, projects, threads });
-      return tracker.observe(new Map([[environmentId, rowsBySlot(rows)]]), nowMs);
+      return tracker.observe(
+        new Map([[environmentId, new Map(rows.map((row) => [row.slot, row]))]]),
+        nowMs,
+      );
     };
     const [completion] = localAgentRows({ environmentId, projects, threads: [complete] });
     const postAtMs = now + COMPLETION_CONFIRM_MS;
@@ -352,13 +240,7 @@ describe("local agent alerts", () => {
         parentThreadId: ThreadId.make("parent"),
         relationshipToParent: "subagent",
       },
-      activityRunStatus: "running",
       status: "running",
-      pendingRuntimeRequest: {
-        id: RuntimeRequestId.make("approval"),
-        kind: "command",
-        createdAt: DateTime.makeUnsafe(now),
-      },
     });
     const rows = localAgentRows({
       environmentId,
@@ -368,6 +250,12 @@ describe("local agent alerts", () => {
         thread("parent", { status: "completed" }),
         thread("old", { status: "running", archivedAt: DateTime.makeUnsafe(now) }),
       ],
+      childRequests: new Map([
+        [
+          ThreadId.make("parent"),
+          { requestId: RuntimeRequestId.make("approval"), updatedAt: DateTime.makeUnsafe(now) },
+        ],
+      ]),
     });
     expect(rows.map((row) => [row.threadTitle, row.phase])).toEqual([
       ["Task parent", "waiting_for_approval"],

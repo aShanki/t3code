@@ -1,13 +1,11 @@
-import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import {
   projectThreadAwarenessV2,
-  subagentUserWait,
   type AgentAwarenessPhase,
   type SubagentRequestAwareness,
 } from "@t3tools/shared/agentAwareness";
-import * as DateTime from "effect/DateTime";
 
 import type { MutedScheduledTask } from "../../persistence/mobile-preferences";
 
@@ -47,285 +45,56 @@ export const DEFAULT_LOCAL_ALERT_PREFERENCES: LocalAgentAlertPreferences = {
 export const COMPLETION_CONFIRM_MS = 5_000;
 const TERMINAL_FRESHNESS_MS = 2 * 60 * 1_000;
 
-interface MutedTasks {
-  readonly threads: ReadonlySet<ThreadId>;
-  readonly titlesByProject: ReadonlyMap<ProjectId, ReadonlySet<string>>;
-}
-
-function indexMutedScheduledTasks(tasks: readonly MutedScheduledTask[]) {
-  const byEnvironment = new Map<
-    EnvironmentId,
-    { threads: Set<ThreadId>; titlesByProject: Map<ProjectId, Set<string>> }
-  >();
+export function mutedScheduledTaskKeys(tasks: readonly MutedScheduledTask[]): ReadonlySet<string> {
+  const keys = new Set<string>();
   for (const { environmentId, threadId, projectId, title } of tasks) {
-    let mutes = byEnvironment.get(environmentId);
-    if (mutes === undefined) {
-      mutes = { threads: new Set(), titlesByProject: new Map() };
-      byEnvironment.set(environmentId, mutes);
-    }
-    if (threadId !== null) mutes.threads.add(threadId);
-    let titles = mutes.titlesByProject.get(projectId);
-    if (titles === undefined) {
-      titles = new Set();
-      mutes.titlesByProject.set(projectId, titles);
-    }
-    titles.add(title);
+    if (threadId !== null) keys.add(JSON.stringify([environmentId, threadId]));
+    keys.add(JSON.stringify([environmentId, projectId, title]));
   }
-  return byEnvironment;
+  return keys;
 }
 
-function sameSet<T>(before: ReadonlySet<T>, after: ReadonlySet<T>) {
-  if (before.size !== after.size) return false;
-  for (const item of before) {
-    if (!after.has(item)) return false;
-  }
-  return true;
-}
-
-function sameMutes(before: MutedTasks | undefined, after: MutedTasks | undefined) {
-  if (before === after) return true;
-  if (before === undefined || after === undefined) return false;
-  if (
-    !sameSet(before.threads, after.threads) ||
-    before.titlesByProject.size !== after.titlesByProject.size
-  ) {
-    return false;
-  }
-  for (const [projectId, titles] of before.titlesByProject) {
-    const nextTitles = after.titlesByProject.get(projectId);
-    if (nextTitles === undefined || !sameSet(titles, nextTitles)) return false;
-  }
-  return true;
-}
-
-function isMuted(thread: OrchestrationV2ThreadShell, mutes: MutedTasks | undefined) {
-  return (
-    mutes?.threads.has(thread.id) === true ||
-    mutes?.titlesByProject.get(thread.projectId)?.has(thread.title) === true
-  );
-}
-
-type LocalAgentProject = Pick<OrchestrationProjectShell, "id" | "title">;
-interface LocalAgentSnapshot {
-  readonly threads: readonly OrchestrationV2ThreadShell[];
-  readonly projects: readonly LocalAgentProject[];
-}
-
-function readChildRequest(thread: OrchestrationV2ThreadShell): SubagentRequestAwareness | null {
-  const wait = thread.archivedAt === null ? subagentUserWait(thread) : null;
-  return wait === null
-    ? null
-    : { requestId: wait.id, updatedAt: thread.updatedAt, waitsForInput: wait.waitsForInput };
-}
-
-function childRequests(threads: LocalAgentSnapshot["threads"], readRequest = readChildRequest) {
-  const requests = new Map<ThreadId, SubagentRequestAwareness>();
-  for (const thread of threads) {
-    if (thread.lineage.relationshipToParent !== "subagent" && thread.lineage.sideChat !== true) {
-      continue;
-    }
-    const request = readRequest(thread);
-    if (request === null) continue;
-    const root = thread.lineage.rootThreadId;
-    const current = requests.get(root);
-    if (current === undefined || DateTime.isGreaterThan(request.updatedAt, current.updatedAt)) {
-      requests.set(root, request);
-    }
-  }
-  return requests;
-}
-
-function sameChildRequest(
-  before: SubagentRequestAwareness | undefined,
-  after: SubagentRequestAwareness | undefined,
-) {
-  return (
-    before === after ||
-    (before !== undefined &&
-      after !== undefined &&
-      before.requestId === after.requestId &&
-      before.waitsForInput === after.waitsForInput &&
-      DateTime.toEpochMillis(before.updatedAt) === DateTime.toEpochMillis(after.updatedAt))
-  );
-}
-
-function projectLocalAgentRow(
-  environmentId: EnvironmentId,
-  thread: OrchestrationV2ThreadShell,
-  project: LocalAgentProject | undefined,
-  request: SubagentRequestAwareness | undefined,
-  mutes: MutedTasks | undefined,
-) {
-  if (thread.archivedAt !== null || project === undefined) return undefined;
-  const state = projectThreadAwarenessV2({
-    environmentId,
-    project,
-    thread,
-    pendingSubagentRequest: request ?? null,
-  });
-  if (state === null || state.phase === "stale") return undefined;
-  return {
-    key: JSON.stringify([environmentId, thread.id]),
-    slot: `task:${environmentId}/${thread.id}`,
-    phase: state.phase,
-    completionMuted: state.phase === "completed" && isMuted(thread, mutes),
-    status: state.headline,
-    threadTitle: state.threadTitle,
-    projectTitle: state.projectTitle,
-    updatedAt: state.updatedAt,
-    deepLink: state.deepLink,
-  } satisfies LocalAgentRow;
-}
-
-export function localAgentRows(
-  input: LocalAgentSnapshot & {
-    readonly environmentId: EnvironmentId;
-    readonly mutedScheduledTasks?: readonly MutedScheduledTask[];
-  },
-): ReadonlyArray<LocalAgentRow> {
+export function localAgentRows(input: {
+  readonly environmentId: EnvironmentId;
+  readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly projects: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
+  readonly childRequests?: ReadonlyMap<ThreadId, SubagentRequestAwareness>;
+  readonly mutedTaskKeys?: ReadonlySet<string>;
+}): ReadonlyArray<LocalAgentRow> {
   const projects = new Map(input.projects.map((project) => [project.id, project]));
-  const requests = childRequests(input.threads);
-  const mutes = indexMutedScheduledTasks(input.mutedScheduledTasks ?? []).get(input.environmentId);
   const rows: LocalAgentRow[] = [];
   for (const thread of input.threads) {
-    const row = projectLocalAgentRow(
-      input.environmentId,
+    if (thread.archivedAt !== null) continue;
+    const project = projects.get(thread.projectId);
+    if (!project) continue;
+    const state = projectThreadAwarenessV2({
+      environmentId: input.environmentId,
+      project,
       thread,
-      projects.get(thread.projectId),
-      requests.get(thread.id),
-      mutes,
-    );
-    if (row !== undefined) rows.push(row);
+      pendingSubagentRequest: input.childRequests?.get(thread.id) ?? null,
+    });
+    if (state === null || state.phase === "stale") continue;
+    const key = JSON.stringify([input.environmentId, thread.id]);
+    rows.push({
+      key,
+      slot: `task:${input.environmentId}/${thread.id}`,
+      phase: state.phase,
+      completionMuted:
+        state.phase === "completed" &&
+        input.mutedTaskKeys !== undefined &&
+        input.mutedTaskKeys.size > 0 &&
+        (input.mutedTaskKeys.has(key) ||
+          input.mutedTaskKeys.has(
+            JSON.stringify([input.environmentId, thread.projectId, thread.title]),
+          )),
+      status: state.headline,
+      threadTitle: state.threadTitle,
+      projectTitle: state.projectTitle,
+      updatedAt: state.updatedAt,
+      deepLink: state.deepLink,
+    });
   }
   return rows;
-}
-
-function sameRow(before: LocalAgentRow | undefined, after: LocalAgentRow | undefined) {
-  return (
-    before === after ||
-    (before !== undefined &&
-      after !== undefined &&
-      before.phase === after.phase &&
-      before.completionMuted === after.completionMuted &&
-      before.status === after.status &&
-      before.threadTitle === after.threadTitle &&
-      before.projectTitle === after.projectTitle &&
-      before.updatedAt === after.updatedAt)
-  );
-}
-
-interface CachedRow {
-  readonly thread: OrchestrationV2ThreadShell;
-  readonly projectTitle: string | undefined;
-  readonly request: SubagentRequestAwareness | undefined;
-  row: LocalAgentRow | undefined;
-}
-
-type LocalAgentRowsBySlot = ReadonlyMap<string, LocalAgentRow>;
-
-function createEnvironmentRows(environmentId: EnvironmentId) {
-  let previous: LocalAgentSnapshot | undefined;
-  let previousMutes: MutedTasks | undefined;
-  let projects = new Map<ProjectId, LocalAgentProject>();
-  let requests = new Map<ThreadId, SubagentRequestAwareness>();
-  let rows: LocalAgentRowsBySlot = new Map();
-  const entries = new Map<ThreadId, CachedRow>();
-  const childWaits = new WeakMap<OrchestrationV2ThreadShell, SubagentRequestAwareness | null>();
-  const readRequest = (thread: OrchestrationV2ThreadShell) => {
-    const cached = childWaits.get(thread);
-    if (cached !== undefined) return cached;
-    const request = readChildRequest(thread);
-    childWaits.set(thread, request);
-    return request;
-  };
-
-  return (snapshot: LocalAgentSnapshot, mutes: MutedTasks | undefined) => {
-    const threadsChanged = previous?.threads !== snapshot.threads;
-    const projectsChanged = previous?.projects !== snapshot.projects;
-    const mutesChanged = !sameMutes(previousMutes, mutes);
-    previous = snapshot;
-    previousMutes = mutes;
-    if (!threadsChanged && !projectsChanged && !mutesChanged) return rows;
-    if (projectsChanged) {
-      projects = new Map(snapshot.projects.map((project) => [project.id, project]));
-    }
-    if (threadsChanged) requests = childRequests(snapshot.threads, readRequest);
-
-    let rowsChanged = false;
-    let rowCount = 0;
-    for (const thread of snapshot.threads) {
-      const entry = entries.get(thread.id);
-      const project = projects.get(thread.projectId);
-      const request = requests.get(thread.id);
-      const before = entry?.row;
-      let row = before;
-      if (
-        entry?.thread !== thread ||
-        entry.projectTitle !== project?.title ||
-        !sameChildRequest(entry.request, request)
-      ) {
-        const next = projectLocalAgentRow(environmentId, thread, project, request, mutes);
-        if (!sameRow(before, next)) row = next;
-        entries.set(thread.id, { thread, projectTitle: project?.title, request, row });
-      } else if (mutesChanged && before?.phase === "completed") {
-        const completionMuted = isMuted(thread, mutes);
-        if (before.completionMuted !== completionMuted) {
-          row = { ...before, completionMuted };
-          entry.row = row;
-        }
-      }
-      rowsChanged ||= row !== before;
-      if (row !== undefined) rowCount += 1;
-    }
-    if (entries.size > snapshot.threads.length) {
-      const threadIds = new Set(snapshot.threads.map((thread) => thread.id));
-      for (const id of entries.keys()) {
-        if (!threadIds.has(id)) entries.delete(id);
-      }
-    }
-    if (rowsChanged || rowCount !== rows.size) {
-      // Keep simultaneous alerts in the order of the current shell.
-      const nextRows = new Map<string, LocalAgentRow>();
-      for (const thread of snapshot.threads) {
-        const row = entries.get(thread.id)?.row;
-        if (row !== undefined) nextRows.set(row.slot, row);
-      }
-      rows = nextRows;
-    }
-    return rows;
-  };
-}
-
-export function createLocalAgentRowProjector() {
-  const environments = new Map<EnvironmentId, ReturnType<typeof createEnvironmentRows>>();
-  let previousMutedTasks: readonly MutedScheduledTask[] | undefined;
-  let mutesByEnvironment = indexMutedScheduledTasks([]);
-  return (
-    snapshots: ReadonlyArray<{
-      readonly environmentId: EnvironmentId;
-      readonly snapshot: LocalAgentSnapshot | null;
-    }>,
-    mutedScheduledTasks: readonly MutedScheduledTask[],
-  ) => {
-    if (previousMutedTasks !== mutedScheduledTasks) {
-      previousMutedTasks = mutedScheduledTasks;
-      mutesByEnvironment = indexMutedScheduledTasks(mutedScheduledTasks);
-    }
-    const observations = new Map<EnvironmentId, LocalAgentRowsBySlot>();
-    for (const { environmentId, snapshot } of snapshots) {
-      if (snapshot === null) continue;
-      let project = environments.get(environmentId);
-      if (project === undefined) {
-        project = createEnvironmentRows(environmentId);
-        environments.set(environmentId, project);
-      }
-      observations.set(environmentId, project(snapshot, mutesByEnvironment.get(environmentId)));
-    }
-    for (const environmentId of environments.keys()) {
-      if (!observations.has(environmentId)) environments.delete(environmentId);
-    }
-    return observations;
-  };
 }
 
 const isAttention = (phase: AgentAwarenessPhase) =>
@@ -356,7 +125,7 @@ export interface LocalAlertDecision {
 
 /** Rows to alert for between two observations. A missing baseline is a replay, so it never alerts. */
 export function localAlertRows(input: {
-  readonly previous: LocalAgentRowsBySlot | null;
+  readonly previous: ReadonlyMap<string, AgentAwarenessPhase> | null;
   readonly next: Iterable<LocalAgentRow>;
   readonly preferences: LocalAgentAlertPreferences;
   readonly nowMs: number;
@@ -365,14 +134,12 @@ export function localAlertRows(input: {
   const rows: LocalAgentRow[] = [];
   const completions: LocalAgentRow[] = [];
   for (const row of input.next) {
-    const previous = input.previous.get(row.slot);
     if (
-      row === previous ||
       !allowed(input.preferences, row.phase) ||
       (row.phase === "completed" && row.completionMuted)
     )
       continue;
-    const before = previous?.phase;
+    const before = input.previous.get(row.key);
     if (isAttention(row.phase)) {
       if (before === undefined || !isAttention(before)) rows.push(row);
       continue;
@@ -410,7 +177,7 @@ interface TrackedCompletion {
   readonly postAtMs: number;
 }
 
-type LocalAlertObservations = ReadonlyMap<EnvironmentId, LocalAgentRowsBySlot>;
+type LocalAlertObservations = ReadonlyMap<EnvironmentId, ReadonlyMap<string, LocalAgentRow>>;
 const MAX_TRACKED_POSTED_COMPLETIONS = 64;
 
 export function createLocalCompletionTracker() {

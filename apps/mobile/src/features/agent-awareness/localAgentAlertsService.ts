@@ -1,8 +1,13 @@
 import { setBackgroundUse } from "@t3tools/client-runtime/connection";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
-import type { AgentAwarenessPhase } from "@t3tools/shared/agentAwareness";
+import {
+  subagentUserWait,
+  type AgentAwarenessPhase,
+  type SubagentRequestAwareness,
+} from "@t3tools/shared/agentAwareness";
+import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Notifications from "expo-notifications";
@@ -23,17 +28,17 @@ import {
 } from "./androidNotifications";
 import {
   COMPLETION_CONFIRM_MS,
-  createLocalAgentRowProjector,
   createLocalCompletionTracker,
   DEFAULT_LOCAL_ALERT_PREFERENCES,
+  localAgentRows,
   localAlertPayload,
   localAlertRows,
+  mutedScheduledTaskKeys,
   type LocalAgentRow,
 } from "./localAgentAlerts";
 
 const LOCAL_DEVICE_ID = "local-alerts";
 const LOCAL_USER_ID = "local";
-const NO_MUTED_TASKS: readonly MutedScheduledTask[] = [];
 
 interface LocalAlertInputs {
   readonly enabled: boolean;
@@ -52,14 +57,32 @@ const localAlertInputsAtom = Atom.make((get): LocalAlertInputs => {
   return {
     enabled,
     mutedScheduledTasks: AsyncResult.isSuccess(preferences)
-      ? (preferences.value.mutedScheduledTasks ?? NO_MUTED_TASKS)
-      : NO_MUTED_TASKS,
+      ? (preferences.value.mutedScheduledTasks ?? [])
+      : [],
     snapshots: Array.from(enabledEnvironmentIds(catalog), (environmentId) => ({
       environmentId,
       snapshot: get(threadEnvironment.snapshotAtom(environmentId)),
     })),
   };
 }).pipe(Atom.withLabel("mobile:local-agent-alerts:inputs"));
+
+function childRequests(snapshot: OrchestrationV2ShellSnapshot) {
+  const requests = new Map<ThreadId, SubagentRequestAwareness>();
+  for (const thread of snapshot.threads) {
+    const wait = thread.archivedAt === null ? subagentUserWait(thread) : null;
+    if (wait === null) continue;
+    const root = thread.lineage.rootThreadId;
+    const current = requests.get(root);
+    if (current === undefined || DateTime.isGreaterThan(thread.updatedAt, current.updatedAt)) {
+      requests.set(root, {
+        requestId: wait.id,
+        updatedAt: thread.updatedAt,
+        waitsForInput: wait.waitsForInput,
+      });
+    }
+  }
+  return requests;
+}
 
 /**
  * Personal forks cannot receive T3's relay pushes, so they raise the same alerts from the
@@ -71,8 +94,7 @@ export function installLocalAgentAlerts(): () => void {
   if (!localAgentAlertsAvailable) return () => {};
 
   // Per environment: absent until its first snapshot, which is a replay and never alerts.
-  const previous = new Map<EnvironmentId, ReadonlyMap<string, LocalAgentRow>>();
-  const projectRows = createLocalAgentRowProjector();
+  const previous = new Map<EnvironmentId, ReadonlyMap<string, AgentAwarenessPhase>>();
   const held = new Map<string, AgentAwarenessPhase>();
   const completions = createLocalCompletionTracker();
   const backgroundWork = Symbol("local-agent-alerts");
@@ -85,12 +107,13 @@ export function installLocalAgentAlerts(): () => void {
     observations: ReadonlyMap<EnvironmentId, ReadonlyMap<string, LocalAgentRow>>,
   ) => {
     const nowMs = Date.now();
+    const phases = new Map(
+      Array.from(observations.values()).flatMap((rows) =>
+        Array.from(rows, ([slot, row]) => [slot, row.phase] as const),
+      ),
+    );
     for (const [slot, phase] of held) {
-      let observedPhase: AgentAwarenessPhase | undefined;
-      for (const rows of observations.values()) {
-        observedPhase = rows.get(slot)?.phase ?? observedPhase;
-      }
-      if (observedPhase !== phase) {
+      if (phases.get(slot) !== phase) {
         held.delete(slot);
         cancelLocalAndroidAgentAlert(slot);
       }
@@ -122,16 +145,17 @@ export function installLocalAgentAlerts(): () => void {
     };
 
     for (const [environmentId, rows] of observations) {
-      const before = previous.get(environmentId) ?? null;
-      if (rows === before) continue;
-      previous.set(environmentId, rows);
-      if (!enabled) continue;
       const decision = localAlertRows({
-        previous: before,
+        previous: previous.get(environmentId) ?? null,
         next: rows.values(),
         preferences: DEFAULT_LOCAL_ALERT_PREFERENCES,
         nowMs,
       });
+      previous.set(
+        environmentId,
+        new Map(Array.from(rows.values(), (row) => [row.key, row.phase])),
+      );
+      if (!enabled) continue;
       for (const row of decision.rows) {
         alert(environmentId, row, 0);
       }
@@ -182,12 +206,25 @@ export function installLocalAgentAlerts(): () => void {
         backgroundEnvironmentIds = new Set(environmentIds);
         setBackgroundUse(backgroundWork, environmentIds);
       }
+      const mutedTaskKeys = mutedScheduledTaskKeys(inputs.mutedScheduledTasks);
+      const observations = new Map<EnvironmentId, ReadonlyMap<string, LocalAgentRow>>();
+      for (const { environmentId, snapshot } of inputs.snapshots) {
+        if (snapshot === null) continue;
+        const rows = localAgentRows({
+          environmentId,
+          threads: snapshot.threads,
+          projects: snapshot.projects,
+          childRequests: childRequests(snapshot),
+          mutedTaskKeys,
+        });
+        observations.set(environmentId, new Map(rows.map((row) => [row.slot, row])));
+      }
       for (const environmentId of previous.keys()) {
         if (!inputs.snapshots.some((entry) => entry.environmentId === environmentId)) {
           previous.delete(environmentId);
         }
       }
-      observe(projectRows(inputs.snapshots, inputs.mutedScheduledTasks));
+      observe(observations);
       syncBackgroundConnection();
     },
     { immediate: true },
