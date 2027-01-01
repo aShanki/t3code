@@ -514,8 +514,8 @@ it.effect("checks the old host before a replacement only while the network is th
     yield* Queue.clear(probed);
     yield* Queue.offer(wakeups, "application-active-probe");
     yield* Queue.take(probed);
-    // The live socket gets 150 ms to answer, and its host then a second.
-    yield* TestClock.adjust("150 millis");
+    // The live socket gets 500 ms to answer, and its host then a second.
+    yield* TestClock.adjust("500 millis");
     yield* TestClock.adjust("1 second");
     expect(yield* Queue.take(dialed)).toBe(3);
     expect(hostChecks).toBe(3);
