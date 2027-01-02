@@ -1,8 +1,9 @@
 name: Fork desktop build
 
 # Builds and publishes this fork for the owner's Mac mini (background service) and Linux laptop
-# (AppImage), so the app's own Update button installs both. One run builds both, because a desktop
-# can only connect over SSH to a host that runs its exact version.
+# (AppImage). The Mac installs it by itself once no agent is working (autoInstallUpdates.ts); the
+# laptop uses the app's own Update button. One run builds both, because a desktop can only connect
+# over SSH to a host that runs its exact version.
 #
 # Both builds run on Linux. GitHub's free macOS runners are slow and can go unassigned for longer
 # than the 15 minutes GitHub waits, so they only compile the resource monitor, which links Apple
